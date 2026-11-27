@@ -1,3 +1,4 @@
+import copy
 import os
 import tkinter
 
@@ -7,7 +8,6 @@ from PIL import Image
 import app_config
 from ui import position
 
-PRIMARY_LABEL = "Primary monitor"
 CANVAS_WIDTH = 640
 CANVAS_MIN_HEIGHT = 140
 CANVAS_MAX_HEIGHT = 300
@@ -15,6 +15,7 @@ CANVAS_PADDING = 14
 # Dragging within this many canvas pixels of a centre line snaps to it.
 SNAP_DISTANCE = 3
 PREVIEW_MS = 2500
+SCREENS_PER_ROW = 3
 
 COLOR_MONITOR = "#3a3a3a"
 COLOR_MONITOR_SELECTED = "#4a4a4a"
@@ -22,10 +23,12 @@ COLOR_BORDER = "#5c5c5c"
 COLOR_ACCENT = "#1f6aa5"
 COLOR_CENTER_LINE = "#7a7a7a"
 COLOR_TEXT = "#c8c8c8"
+COLOR_WARNING = "#e0a050"
 
 
 class SettingsTab(ctk.CTkFrame):
-    """Settings tab of the menu: notification switches per toggle key and the popup position."""
+    """Settings tab of the menu: notification switches per toggle key, the screens the popup
+    is shown on and its position (the same offset from the centre on every selected screen)."""
 
     def __init__(self, master, on_layout_change=None):
         super().__init__(master, fg_color="transparent")
@@ -35,8 +38,11 @@ class SettingsTab(ctk.CTkFrame):
         self.settings = app_config.load_settings()
         self.vars = {}
         self.monitors = []
-        self._drag = None
-        self._preview = None
+        self.screen_vars = []
+        self._drag = None          # (grab dx, grab dy) while dragging
+        self._anchor = None        # monitor whose box is being dragged / whose offset is shown
+        self._previews = []
+        self._preview_job = None
 
         self.grid_columnconfigure(0, weight=1)
         self._build_key_section()
@@ -62,36 +68,36 @@ class SettingsTab(ctk.CTkFrame):
                           font=ctk.CTkFont(size=14)).grid(row=0, column=column, padx=(0, 24), pady=4, sticky="w")
 
     def _build_position_section(self):
-        self._section_title("Position", 2)
+        self._section_title("Screens and position", 2)
 
-        # Screen selection
+        # Screen selection: one checkbox per monitor (filled in by _refresh_monitors)
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.grid(row=3, column=0, padx=20, sticky="ew")
-        top.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(top, text="Screen").grid(row=0, column=0, padx=(0, 10))
-        self.monitor_menu = ctk.CTkOptionMenu(top, values=[PRIMARY_LABEL], command=self._on_monitor_selected,
-                                              dynamic_resizing=False)
-        self.monitor_menu.grid(row=0, column=1, sticky="ew")
-        ctk.CTkButton(top, text="⟳", width=32, command=self._refresh_monitors).grid(row=0, column=2, padx=(8, 0))
+        top.grid_columnconfigure(0, weight=1)
+        self.screens_frame = ctk.CTkFrame(top, fg_color="transparent")
+        self.screens_frame.grid(row=0, column=0, sticky="w")
+        ctk.CTkButton(top, text="⟳", width=32, command=self._refresh_monitors).grid(row=0, column=1, padx=(8, 0))
+        self.screens_hint = ctk.CTkLabel(self, text="", font=ctk.CTkFont(size=11), text_color=COLOR_WARNING)
 
-        # Monitor map with the draggable popup
+        # Monitor map with the draggable popups
         self.canvas_height = CANVAS_MIN_HEIGHT
         self.canvas = ctk.CTkCanvas(self, width=CANVAS_WIDTH, height=self.canvas_height, bg="#242424",
                                     highlightthickness=0, cursor="fleur")
-        self.canvas.grid(row=4, column=0, padx=20, pady=(10, 4))
+        self.canvas.grid(row=5, column=0, padx=20, pady=(10, 4))
         self.canvas.bind("<ButtonPress-1>", self._on_drag_start)
         self.canvas.bind("<B1-Motion>", self._on_drag_move)
         self.canvas.bind("<ButtonRelease-1>", self._on_drag_end)
-        ctk.CTkLabel(self, text="Drag the blue box, or move it with the arrow keys (Shift = 10 px).\n"
-                                "Positions are measured from the centre of the screen (x → right, y → down).",
+        ctk.CTkLabel(self, text="Tick the screens to show the popup on; the same position is used on each.\n"
+                                "Drag a blue box, or move it with the arrow keys (Shift = 10 px). Positions are\n"
+                                "measured from the centre of the screen (x → right, y → down).",
                      font=ctk.CTkFont(size=11), text_color="gray70", justify="left"
-                     ).grid(row=5, column=0, padx=20, sticky="w")
+                     ).grid(row=6, column=0, padx=20, sticky="w")
         for key, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)):
             self.winfo_toplevel().bind(f"<KeyPress-{key}>", lambda e, dx=dx, dy=dy: self._on_nudge(e, dx, dy))
 
         # Locks, exact values and readout
         controls = ctk.CTkFrame(self, fg_color="transparent")
-        controls.grid(row=6, column=0, padx=20, pady=(10, 0), sticky="ew")
+        controls.grid(row=7, column=0, padx=20, pady=(10, 0), sticky="ew")
         self.lock_x_var = ctk.BooleanVar(value=self.settings["lock_x"])
         self.lock_y_var = ctk.BooleanVar(value=self.settings["lock_y"])
         ctk.CTkSwitch(controls, text="Lock X to centre", variable=self.lock_x_var,
@@ -100,7 +106,7 @@ class SettingsTab(ctk.CTkFrame):
                       command=self._on_lock_changed).grid(row=0, column=1, sticky="w")
 
         values = ctk.CTkFrame(self, fg_color="transparent")
-        values.grid(row=7, column=0, padx=20, pady=(10, 0), sticky="ew")
+        values.grid(row=8, column=0, padx=20, pady=(10, 0), sticky="ew")
         self.entries = {}
         for column, axis in enumerate(("x", "y")):
             ctk.CTkLabel(values, text=axis.upper()).grid(row=0, column=column * 2, padx=(0 if axis == "x" else 16, 6))
@@ -113,7 +119,7 @@ class SettingsTab(ctk.CTkFrame):
         self.readout.grid(row=0, column=4, padx=(20, 0))
 
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=8, column=0, padx=20, pady=(16, 20), sticky="ew")
+        buttons.grid(row=9, column=0, padx=20, pady=(16, 20), sticky="ew")
         buttons.grid_columnconfigure(0, weight=1)
         ctk.CTkButton(buttons, text="Reset", width=90, fg_color="gray30", hover_color="gray40",
                       command=self._on_reset).grid(row=0, column=1, padx=(0, 10))
@@ -135,23 +141,37 @@ class SettingsTab(ctk.CTkFrame):
         scaling = ctk.ScalingTracker.get_window_scaling(self.winfo_toplevel())
         return round(position.POPUP_WIDTH * scaling), round(position.POPUP_HEIGHT * scaling)
 
-    def _current_monitor(self):
-        return position.find_monitor(self.monitors, self.settings["monitor"])
+    def _selected(self):
+        """Connected monitors the popup is shown on."""
+        return position.find_monitors(self.monitors, position.selected_names(self.settings))
+
+    def _anchor_monitor(self):
+        """The selected monitor whose offset is shown/edited (the dragged one while dragging)."""
+        selected = self._selected()
+        if self._anchor is not None and any(self._anchor is m for m in selected):
+            return self._anchor
+        return selected[0] if selected else None
 
     def _current_offset(self):
-        monitor = self._current_monitor()
+        monitor = self._anchor_monitor()
         return position.resolve_offset(self.settings, monitor, self._popup_size()) if monitor else (0, 0)
 
+    @staticmethod
+    def _names_for(monitor):
+        """Settings names that refer to this monitor ("" also means the primary monitor)."""
+        names = {monitor.name}
+        if getattr(monitor, "is_primary", False):
+            names.add("")
+        return names
+
     def _set_position(self, monitor, x, y, save=True):
-        """Store a new popup position (offset from the monitor centre)."""
+        """Store a new popup position (offset from the monitor centre, same on every screen)."""
         if self.settings["lock_x"]:
             x = 0
         if self.settings["lock_y"]:
             y = 0
         x, y = position.clamp_offset(monitor, x, y, self._popup_size())
-        # Keep following the primary monitor unless another monitor was chosen.
-        name = "" if monitor is self._current_monitor() and not self.settings["monitor"] else monitor.name
-        changes = dict(monitor=name, custom_position=True, position_x=x, position_y=y)
+        changes = dict(monitors=list(self.settings["monitors"]), custom_position=True, position_x=x, position_y=y)
         if save:
             self._update_settings(**changes)
         else:
@@ -163,10 +183,17 @@ class SettingsTab(ctk.CTkFrame):
     # ------------------------------------------------------------------ #
     def _refresh_monitors(self):
         self.monitors = position.list_monitors()
-        self._labels = {PRIMARY_LABEL: ""}
-        for m in self.monitors:
-            self._labels[position.monitor_label(m)] = m.name
-        self.monitor_menu.configure(values=list(self._labels))
+        self._anchor = None
+        for child in self.screens_frame.winfo_children():
+            child.destroy()
+        self.screen_vars = []
+        for index, monitor in enumerate(self.monitors):
+            var = ctk.BooleanVar()
+            ctk.CTkCheckBox(self.screens_frame, text=position.monitor_label(monitor), variable=var,
+                            command=lambda m=monitor, v=var: self._on_screen_toggled(m, v)
+                            ).grid(row=index // SCREENS_PER_ROW, column=index % SCREENS_PER_ROW,
+                                   padx=(0, 18), pady=3, sticky="w")
+            self.screen_vars.append((monitor, var))
         # Canvas as tall as the monitor arrangement needs at full width.
         if self.monitors:
             width = max(m.x + m.width for m in self.monitors) - min(m.x for m in self.monitors)
@@ -203,49 +230,53 @@ class SettingsTab(ctk.CTkFrame):
                 return m
         return None
 
+    def _box(self, monitor):
+        """Screen rectangle (left, top, width, height) of the popup on a monitor."""
+        w, h = self._popup_size()
+        x, y = position.resolve_offset(self.settings, monitor, (w, h))
+        left, top = position.offset_to_screen(monitor, x, y, (w, h))
+        return left, top, w, h
+
     def _redraw(self):
         c = self.canvas
         c.delete("all")
         if not self.monitors:
             c.create_text(CANVAS_WIDTH / 2, self.canvas_height / 2, text="No screens detected", fill=COLOR_TEXT)
             return
-        current = self._current_monitor()
+        selected = self._selected()
         for m in self.monitors:
             x0, y0 = self._to_canvas(m.x, m.y)
             x1, y1 = self._to_canvas(m.x + m.width, m.y + m.height)
-            selected = m is current
+            is_selected = any(m is s for s in selected)
             c.create_rectangle(x0 + 1, y0 + 1, x1 - 1, y1 - 1,
-                               fill=COLOR_MONITOR_SELECTED if selected else COLOR_MONITOR,
-                               outline=COLOR_ACCENT if selected else COLOR_BORDER, width=2 if selected else 1)
+                               fill=COLOR_MONITOR_SELECTED if is_selected else COLOR_MONITOR,
+                               outline=COLOR_ACCENT if is_selected else COLOR_BORDER, width=2 if is_selected else 1)
             c.create_text((x0 + x1) / 2, y0 + 12, fill=COLOR_TEXT, font=("TkDefaultFont", 9),
                           text=m.name + ("  ★" if getattr(m, "is_primary", False) else ""))
-            if selected:
-                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-                c.create_line(cx, y0 + 22, cx, y1 - 4, fill=COLOR_CENTER_LINE, dash=(3, 3))
-                c.create_line(x0 + 4, cy, x1 - 4, cy, fill=COLOR_CENTER_LINE, dash=(3, 3))
+            if not is_selected:
+                continue
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            c.create_line(cx, y0 + 22, cx, y1 - 4, fill=COLOR_CENTER_LINE, dash=(3, 3))
+            c.create_line(x0 + 4, cy, x1 - 4, cy, fill=COLOR_CENTER_LINE, dash=(3, 3))
 
-        # The popup box
-        x, y = self._current_offset()
-        w, h = self._popup_size()
-        left, top = position.offset_to_screen(current, x, y, (w, h))
-        x0, y0 = self._to_canvas(left, top)
-        x1, y1 = self._to_canvas(left + w, top + h)
-        # Keep it grabbable on very large layouts.
-        if x1 - x0 < 10:
-            mx = (x0 + x1) / 2
-            x0, x1 = mx - 5, mx + 5
-        if y1 - y0 < 8:
-            my = (y0 + y1) / 2
-            y0, y1 = my - 4, my + 4
-        c.create_rectangle(x0, y0, x1, y1, fill=COLOR_ACCENT, outline="white", width=1, tags="popup")
+            # The popup box on this monitor
+            left, top, w, h = self._box(m)
+            bx0, by0 = self._to_canvas(left, top)
+            bx1, by1 = self._to_canvas(left + w, top + h)
+            # Keep it grabbable on very large layouts.
+            if bx1 - bx0 < 10:
+                mx = (bx0 + bx1) / 2
+                bx0, bx1 = mx - 5, mx + 5
+            if by1 - by0 < 8:
+                my = (by0 + by1) / 2
+                by0, by1 = my - 4, my + 4
+            c.create_rectangle(bx0, by0, bx1, by1, fill=COLOR_ACCENT, outline="white", width=1, tags="popup")
 
     def _sync_widgets(self):
         """Update every widget from self.settings."""
-        current = self._current_monitor()
-        label = PRIMARY_LABEL
-        if self.settings["monitor"] and current is not None and current.name == self.settings["monitor"]:
-            label = position.monitor_label(current)
-        self.monitor_menu.set(label)
+        selected = self._selected()
+        for monitor, var in self.screen_vars:
+            var.set(any(monitor is s for s in selected))
 
         x, y = self._current_offset()
         for axis, value, locked in (("x", x, self.settings["lock_x"]), ("y", y, self.settings["lock_y"])):
@@ -257,71 +288,101 @@ class SettingsTab(ctk.CTkFrame):
         self.readout.configure(text=f"({x}, {y})")
         self._redraw()
 
+    def _show_hint(self, text):
+        if text:
+            self.screens_hint.configure(text=text)
+            self.screens_hint.grid(row=4, column=0, padx=20, sticky="w")
+            self.after(3000, lambda: self.screens_hint.grid_remove())
+        else:
+            self.screens_hint.grid_remove()
+
     # ------------------------------------------------------------------ #
     # Events
     # ------------------------------------------------------------------ #
-    def _on_monitor_selected(self, label):
-        monitor = position.find_monitor(self.monitors, self._labels.get(label, ""))
-        if monitor is None:
-            return
-        x, y = self._current_offset()
-        self.settings["monitor"] = self._labels.get(label, "")
-        self._set_position(monitor, x, y)
+    def _on_screen_toggled(self, monitor, var):
+        names = list(self.settings["monitors"])
+        if var.get():
+            # The primary monitor is stored as "" so it keeps following the primary screen.
+            names.append("" if getattr(monitor, "is_primary", False) else monitor.name)
+        else:
+            remaining = [n for n in names if n not in self._names_for(monitor)]
+            connected = [n for n in remaining
+                         if (n == "" and self.monitors) or any(m.name == n for m in self.monitors)]
+            if not connected:
+                var.set(True)
+                self._show_hint("At least one screen must stay selected.")
+                return
+            names = remaining
+        self._update_settings(monitors=list(dict.fromkeys(names)))
+        self._show_hint("")
+        self._sync_widgets()
 
     def _on_drag_start(self, event):
-        self.canvas.focus_set()  # so the arrow keys move the box (not a text field cursor)
+        self.canvas.focus_set()  # so the arrow keys move the boxes (not a text field cursor)
         if not self.monitors:
             return
-        x, y = self._current_offset()
-        left, top = position.offset_to_screen(self._current_monitor(), x, y, self._popup_size())
-        w, h = self._popup_size()
         sx, sy = self._to_screen(event.x, event.y)
-        inside = left <= sx <= left + w and top <= sy <= top + h
-        # Grabbing the box keeps the grab point under the pointer; clicking elsewhere centres it there.
-        self._drag = (sx - (left + w / 2), sy - (top + h / 2)) if inside else (0, 0)
-        self._on_drag_move(event)
+        selected = self._selected()
+        # Grabbing a box keeps the grab point under the pointer.
+        for monitor in selected:
+            left, top, w, h = self._box(monitor)
+            if left <= sx <= left + w and top <= sy <= top + h:
+                self._anchor = monitor
+                self._drag = (sx - (left + w / 2), sy - (top + h / 2))
+                return
+        # Clicking elsewhere on a selected screen centres its box there.
+        under = self._monitor_at(sx, sy)
+        if under is not None and any(under is m for m in selected):
+            self._anchor = under
+            self._drag = (0, 0)
+            self._on_drag_move(event)
 
     def _on_drag_move(self, event):
         if self._drag is None:
             return
+        anchor = self._anchor_monitor()
         sx, sy = self._to_screen(event.x, event.y)
-        monitor = self._monitor_at(sx, sy) or self._current_monitor()
+        target = self._monitor_at(sx, sy) or anchor
+        if not any(target is m for m in self._selected()):
+            # Dropped on a screen that is not selected: move this box's screen there.
+            names = [n for n in self.settings["monitors"] if n not in self._names_for(anchor)]
+            names.append(target.name)
+            self.settings["monitors"] = list(dict.fromkeys(names))
+        self._anchor = target
         cx, cy = sx - self._drag[0], sy - self._drag[1]
-        x = cx - (monitor.x + monitor.width / 2)
-        y = cy - (monitor.y + monitor.height / 2)
+        x = cx - (target.x + target.width / 2)
+        y = cy - (target.y + target.height / 2)
         snap = SNAP_DISTANCE / self._layout()[0]
         x = 0 if abs(x) < snap else x
         y = 0 if abs(y) < snap else y
-        if monitor is not self._current_monitor():
-            self.settings["monitor"] = monitor.name
-        self._set_position(monitor, round(x), round(y), save=False)
+        self._set_position(target, round(x), round(y), save=False)
 
     def _on_drag_end(self, _event):
         if self._drag is None:
             return
         self._drag = None
         x, y = self._current_offset()
-        self._set_position(self._current_monitor(), x, y)
+        self._set_position(self._anchor_monitor(), x, y)
 
     def _on_nudge(self, event, dx, dy):
         # Only while the Settings tab is shown, and not while a text field is being edited.
         if not self.winfo_ismapped() or isinstance(self.focus_get(), tkinter.Entry) \
-                or self._current_monitor() is None:
+                or self._anchor_monitor() is None:
             return
         step = 10 if event.state & 0x0001 else 1  # Shift held
         x, y = self._current_offset()
-        self._set_position(self._current_monitor(), x + dx * step, y + dy * step)
+        self._set_position(self._anchor_monitor(), x + dx * step, y + dy * step)
 
     def _on_lock_changed(self):
         x, y = self._current_offset()
         self.settings["lock_x"] = bool(self.lock_x_var.get())
         self.settings["lock_y"] = bool(self.lock_y_var.get())
         self._update_settings(lock_x=self.settings["lock_x"], lock_y=self.settings["lock_y"])
-        if self._current_monitor() is not None:
-            self._set_position(self._current_monitor(), x, y)
+        if self._anchor_monitor() is not None:
+            self._set_position(self._anchor_monitor(), x, y)
 
     def _on_entry_changed(self):
-        monitor = self._current_monitor()
+        monitor = self._anchor_monitor()
         if monitor is None:
             return
         current = self._current_offset()
@@ -335,38 +396,38 @@ class SettingsTab(ctk.CTkFrame):
             self._set_position(monitor, x, y)
 
     def _on_reset(self):
-        defaults = app_config.DEFAULT_SETTINGS
-        keys = ("monitor", "custom_position", "position_x", "position_y", "lock_x", "lock_y")
+        defaults = copy.deepcopy(app_config.DEFAULT_SETTINGS)
+        keys = ("monitors", "custom_position", "position_x", "position_y", "lock_x", "lock_y")
         self._update_settings(**{k: defaults[k] for k in keys})
         self.lock_x_var.set(defaults["lock_x"])
         self.lock_y_var.set(defaults["lock_y"])
+        self._anchor = None
         self._sync_widgets()
 
     def _on_test(self):
-        """Show a sample popup at the chosen position on the real screen."""
+        """Show a sample popup at the chosen position on every selected screen."""
         self._close_preview()
-        origin = position.popup_origin(self.settings, self.monitors, self._popup_size())
-        if origin is None:
-            return
-        preview = ctk.CTkToplevel(self)
-        preview.overrideredirect(True)
-        preview.geometry(f"{position.POPUP_WIDTH}x{position.POPUP_HEIGHT}+{origin[0]}+{origin[1]}")
-        preview.configure(fg_color="#242424")
         icon = os.path.join(app_config.APP_DIR, "icons", "final", "light", "open", "caps-lock-finally.png")
-        try:
-            image = ctk.CTkImage(dark_image=Image.open(icon), size=(100, 100))
-            ctk.CTkLabel(preview, text="", image=image).pack(expand=True, fill="both", padx=5, pady=5)
-        except OSError:
-            ctk.CTkLabel(preview, text="Preview").pack(expand=True, fill="both")
-        preview.attributes("-topmost", True)
-        self._preview = preview
-        self._preview_job = self.after(PREVIEW_MS, self._close_preview)
+        for left, top in position.popup_origins(self.settings, self.monitors, self._popup_size()):
+            preview = ctk.CTkToplevel(self)
+            preview.overrideredirect(True)
+            preview.geometry(f"{position.POPUP_WIDTH}x{position.POPUP_HEIGHT}+{left}+{top}")
+            preview.configure(fg_color="#242424")
+            try:
+                image = ctk.CTkImage(dark_image=Image.open(icon), size=(100, 100))
+                ctk.CTkLabel(preview, text="", image=image).pack(expand=True, fill="both", padx=5, pady=5)
+            except OSError:
+                ctk.CTkLabel(preview, text="Preview").pack(expand=True, fill="both")
+            preview.attributes("-topmost", True)
+            self._previews.append(preview)
+        if self._previews:
+            self._preview_job = self.after(PREVIEW_MS, self._close_preview)
 
     def _close_preview(self):
-        if getattr(self, "_preview_job", None) is not None:
+        if self._preview_job is not None:
             self.after_cancel(self._preview_job)
             self._preview_job = None
-        if self._preview is not None:
-            if self._preview.winfo_exists():
-                self._preview.destroy()
-            self._preview = None
+        for preview in self._previews:
+            if preview.winfo_exists():
+                preview.destroy()
+        self._previews = []

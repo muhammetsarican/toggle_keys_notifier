@@ -4,6 +4,7 @@ The notifier runs as root (via sudo) on Linux, while the settings window runs as
 the normal desktop user, so the settings file always lives in the *desktop
 user's* config directory (resolved through $SUDO_USER when running as root).
 """
+import copy
 import json
 import os
 import platform
@@ -39,8 +40,8 @@ DEFAULT_SETTINGS = {
     "scrolllock": True,
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,
-    # Popup placement (see ui/position.py). "" = primary monitor.
-    "monitor": "",
+    # Popup placement (see ui/position.py): monitors to show it on, "" = primary monitor.
+    "monitors": [""],
     # False = default bottom-centre placement; True = use position_x/position_y.
     "custom_position": False,
     # Offset of the popup centre from the monitor centre, in pixels (x right, y down).
@@ -97,15 +98,22 @@ def settings_path():
 
 
 def load_settings():
-    settings = dict(DEFAULT_SETTINGS)
+    settings = copy.deepcopy(DEFAULT_SETTINGS)
     try:
         with open(settings_path()) as f:
             data = json.load(f)
         if isinstance(data, dict):
+            # 1.2.0 stored a single "monitor"; carry it over to the "monitors" list.
+            if "monitors" not in data and isinstance(data.get("monitor"), str):
+                data["monitors"] = [data["monitor"]]
             for key, default in DEFAULT_SETTINGS.items():
+                value = data.get(key)
                 # Exact type match, so e.g. true is not accepted as a number.
-                if type(data.get(key)) is type(default):
-                    settings[key] = data[key]
+                if type(value) is not type(default):
+                    continue
+                if isinstance(value, list):
+                    value = [v for v in value if isinstance(v, str)] or list(default)
+                settings[key] = value
     except (OSError, ValueError):
         pass
     return settings
@@ -116,6 +124,7 @@ def save_settings(settings):
     path = settings_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = {key: settings.get(key, default) for key, default in DEFAULT_SETTINGS.items()}
+    data["monitors"] = list(dict.fromkeys(data["monitors"])) or [""]  # no duplicates, never empty
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".settings-", suffix=".json")
     try:
         with os.fdopen(fd, "w") as f:
@@ -134,7 +143,7 @@ class SettingsWatcher:
 
     def __init__(self):
         self._mtime = None
-        self._settings = dict(DEFAULT_SETTINGS)
+        self._settings = copy.deepcopy(DEFAULT_SETTINGS)
 
     def get(self):
         try:

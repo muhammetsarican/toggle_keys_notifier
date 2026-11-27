@@ -7,7 +7,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 ## Features
 
 - Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
-- **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screen** and **position** of the popup with drag and drop
+- **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
 
@@ -101,14 +101,19 @@ Changes are saved immediately, and the running notifier picks them up without a 
 
 The Settings tab has one switch per key: **Caps Lock**, **Num Lock** and **Scroll Lock**. Turn a switch off to stop the popup for that key.
 
-### Position
+### Screens and position
 
-- **Screen:** pick the monitor the popup appears on. The list is detected automatically; press ⟳ after plugging in or removing a monitor. **Primary monitor** always follows your current primary screen. If the chosen monitor isn't connected, the popup uses the primary one.
-- **Drag and drop:** the map shows your monitors as they're arranged. Drag the blue box to place the popup, or drop it on another monitor to move it there. Clicking anywhere on the map moves the box to that spot. With the map selected, the arrow keys move the box 1 px at a time, or 10 px with Shift.
+- **Screens:** tick every monitor the popup should appear on. It's shown on all ticked monitors at the same time, in the same position relative to each screen's centre. The list is detected automatically; press ⟳ after plugging in or removing a monitor. At least one screen stays ticked.
+  - The primary monitor is remembered as "primary", so it follows whichever screen is primary.
+  - Ticked monitors that aren't connected are skipped. If none of them is connected, the popup uses the primary monitor.
+- **Drag and drop:** the map shows your monitors as they're arranged, with a blue box on every ticked screen. Dragging any box moves all of them.
+  - Dropping a box on a screen that isn't ticked moves that box's screen there.
+  - Clicking inside a ticked screen moves the boxes to that spot.
+  - With the map selected, the arrow keys move the boxes 1 px at a time, or 10 px with Shift.
 - **Coordinates from the centre:** positions are measured from the **centre of the chosen screen**. `(0, 0)` is the exact centre, x grows to the right and y grows downwards. For example, `(0, 400)` is horizontally centred, 400 px below the centre. The current position is shown next to the **X**/**Y** fields, and you can also type exact values into them.
 - **Lock X to centre / Lock Y to centre:** pins that axis to the centre (0). With X locked, the popup stays horizontally centred and you can only move it up and down.
 - **Kept on screen:** positions are limited so the whole popup stays visible. On a 1080 px tall screen, y can go up to ±477.
-- **Test** shows a sample popup at the chosen position for a moment. **Reset** returns to the default, the bottom centre of the primary monitor.
+- **Test** shows a sample popup at the chosen position on every ticked screen for a moment. **Reset** returns to the default, the bottom centre of the primary monitor.
 
 Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
 
@@ -118,7 +123,7 @@ Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
   "numlock": true,
   "scrolllock": false,
   "auto_update": true,
-  "monitor": "HDMI-A-1",
+  "monitors": ["", "HDMI-A-1"],
   "custom_position": true,
   "position_x": 0,
   "position_y": 400,
@@ -127,7 +132,7 @@ Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
 }
 ```
 
-`"monitor": ""` means the primary monitor. `"custom_position": false` uses the default bottom-centre position.
+In `"monitors"`, `""` means the primary monitor; the example shows the popup on the primary monitor and on HDMI-A-1. A `"monitor"` value from version 1.2.0 is carried over automatically. `"custom_position": false` uses the default bottom-centre position.
 
 ## About
 
@@ -147,7 +152,7 @@ The notifier updates itself. About a minute after it starts, and then every 6 ho
 2. runs its `install.sh` with your original install options (saved in `/opt/toggle_keys_notifier/install.conf`),
 3. restarts itself on the new version.
 
-After an update, the next time the notifier starts it shows an **Updated 👍🫰** popup in the usual popup position, with the old and new version (for example `1.1.1 → 1.2.0`). This happens however the update was installed: automatically, with `--update`, or by running the installer again.
+After an update, the next time the notifier starts it shows an **Updated! 👍🫰** popup with an update icon in the usual popup position (on every ticked screen), with the old and new version (for example `1.1.1 → 1.2.0`). This happens however the update was installed: automatically, with `--update`, or by running the installer again.
 
 If an update fails partway (for example, the network drops while packages are downloading), the previous version is restored and the update is tried again at the next check.
 
@@ -228,7 +233,7 @@ If you set the notifier up by hand with the steps in older versions of this READ
 
 This project is licensed under the [MIT License](LICENSE).
 
-The emoji artwork in `icons/final/updated.png` comes from [Noto Emoji](https://github.com/googlefonts/noto-emoji) by Google, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) and [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+The emoji artwork in `icons/final/thumbs.png` comes from [Noto Emoji](https://github.com/googlefonts/noto-emoji) by Google, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) and [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 ## Feedback
 
