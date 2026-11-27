@@ -4,6 +4,7 @@ from PIL import Image
 import glob
 from screeninfo import get_monitors
 import os
+import app_config
 
 class uiCreate(ctk.CTk):
     # __init__ method create an ui and at first it shows developer info
@@ -34,6 +35,10 @@ class uiCreate(ctk.CTk):
 
     def __init__(self):
         super().__init__()
+        # Per-key notification toggles from the settings window, reloaded when the file changes.
+        self.settings_watcher = app_config.SettingsWatcher()
+        # Set by the OTA updater while files are being replaced.
+        self.updating = False
         icon_path="final_main/keyboard.ico"
 
         monitors = get_monitors()
@@ -86,12 +91,15 @@ class uiCreate(ctk.CTk):
                     image=self.imageGenerator("default", (70, 70), state=None), bg_color=(self.theme()["bg"])
                     ).grid(padx=5, pady=5, row=0, column=0, sticky="ew")
         
-        ctk.CTkLabel(self, text="Developed\nby Muhammet Sarican\nversion: Beta 1.0",font=("Consolas", 10), bg_color=(self.theme()["bg"]), text_color=(self.theme()["text"])
+        ctk.CTkLabel(self, text=f"Developed\nby Muhammet Sarican\nversion: {app_config.get_version()}",font=("Consolas", 10), bg_color=(self.theme()["bg"]), text_color=(self.theme()["text"])
                     ).grid(padx=5, pady=5, row=1, column=0, sticky="ew")
                 
         self.after(3000, self.withdraw)
         
     def showFrame(self, key=None, state=None):
+        # Key states are tracked before this is called, so skipping here keeps them in sync.
+        if self.updating or not self.settings_watcher.is_key_enabled(key):
+            return
         # We get the threads list in this code, because If we don't get this list key frame will close before 3 second.      
         threads = threading.enumerate()
         # We hide frame one time, because previous frame not be closed.

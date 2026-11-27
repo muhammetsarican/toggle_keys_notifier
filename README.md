@@ -4,6 +4,12 @@
 
 Toggle keys notifier is a gui app that shows you a box when toggle keys opened or closed
 
+## Features
+
+- Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
+- **Settings page** to turn the popup on or off for each key
+- **OTA updates**: installed copies update themselves when a new version is published
+
 # Windows
 
 ### _Coming Soon..._
@@ -57,7 +63,7 @@ The installer:
 1. Installs the system packages: Python 3, `venv`, `tkinter` and `kbd`.
 2. Copies the app to `/opt/toggle_keys_notifier` (owned by root).
 3. Creates a virtual environment in `/opt/toggle_keys_notifier/venv` and installs the packages in [`requirements.txt`](requirements.txt).
-4. Creates the `toggle-keys-notifier` launcher (linked into `/usr/local/bin`).
+4. Creates the `toggle-keys-notifier` and `toggle-keys-notifier-settings` launchers (linked into `/usr/local/bin`) and adds a **Toggle Keys Notifier Settings** entry to your app menu.
 5. Adds the sudo rule `/etc/sudoers.d/toggle_keys_notifier`. It lets your user run **only** the notifier as root without a password. Root is needed because the `keyboard` library reads `/dev/input` directly.
 6. Installs, enables and starts the systemd **user** service `toggle_keys_notifier.service`, so the notifier starts at every login.
 
@@ -70,19 +76,64 @@ The installer:
 | `--display VALUE` | Display to use when the session does not set one (default: current `$DISPLAY` or `:0`) |
 | `--skip-deps`     | Do not install system packages                                                |
 | `--no-service`    | Do not install the systemd user service                                       |
+| `--no-start`      | Install and enable the service, but do not (re)start it (used by OTA updates) |
 | `--uninstall`     | Remove everything the installer added                                         |
 | `-h`, `--help`    | Show help                                                                     |
 
-### Updating
+## Settings
 
-Run the quick install command again, or pull the latest changes in your clone and run the installer:
+Open **Toggle Keys Notifier Settings** from your app menu, or run:
+
+```bash
+toggle-keys-notifier-settings
+```
+
+The settings page has one switch per key: **Caps Lock**, **Num Lock** and **Scroll Lock**. Turn a switch off to stop the popup for that key. Changes are saved immediately, and the running notifier picks them up without a restart.
+
+Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
+
+```json
+{
+  "capslock": true,
+  "numlock": true,
+  "scrolllock": false,
+  "auto_update": true
+}
+```
+
+## Updates (OTA)
+
+The notifier updates itself. About a minute after it starts, and then every 6 hours, it compares the installed [`VERSION`](VERSION) with the `VERSION` file on the `main` branch on GitHub. When GitHub has a newer version, the notifier:
+
+1. downloads the latest version of the project,
+2. runs its `install.sh` with your original install options (saved in `/opt/toggle_keys_notifier/install.conf`),
+3. restarts itself on the new version.
+
+The new version number shows in the popup when the notifier starts. Update activity is written to the service log:
+
+```bash
+journalctl --user -u toggle_keys_notifier.service | grep toggle_keys_notifier
+```
+
+To check for an update by hand:
+
+```bash
+/opt/toggle_keys_notifier/venv/bin/python /opt/toggle_keys_notifier/updater.py --check   # show installed and latest version
+sudo /opt/toggle_keys_notifier/venv/bin/python /opt/toggle_keys_notifier/updater.py       # install the latest version now
+```
+
+To turn automatic updates off, set `"auto_update": false` in `~/.config/toggle_keys_notifier/settings.json`.
+
+> **Publishing a new version (maintainers):** bump the number in [`VERSION`](VERSION) (for example `1.1.0` → `1.2.0`) and push to `main`. Installed copies pick it up at their next check.
+
+You can also update right away by running the quick install command again, or by pulling the latest changes in your clone and running the installer:
 
 ```bash
 git pull
 ./install.sh
 ```
 
-### Managing the service
+## Managing the service
 
 ```bash
 systemctl --user status toggle_keys_notifier.service     # status
@@ -93,7 +144,7 @@ journalctl --user -u toggle_keys_notifier.service -f      # logs
 
 If you installed with `--no-service`, start the app by hand with `toggle-keys-notifier`, or add that command to your desktop's autostart settings.
 
-### Uninstalling
+## Uninstalling
 
 ```bash
 sudo /opt/toggle_keys_notifier/install.sh --uninstall
@@ -101,7 +152,7 @@ sudo /opt/toggle_keys_notifier/install.sh --uninstall
 
 If you used a custom `--prefix`, pass it again together with `--uninstall`.
 
-### Migrating from the old manual setup
+## Migrating from the old manual setup
 
 If you set the notifier up by hand with the steps in older versions of this README, clean up as follows:
 
@@ -109,7 +160,7 @@ If you set the notifier up by hand with the steps in older versions of this READ
 2. Delete `/opt/scripts/toggle_keys_notifier`.
 3. Run `./install.sh`. It overwrites `~/.config/systemd/user/toggle_keys_notifier.service` with the new service.
 
-### Troubleshooting
+## Troubleshooting
 
 - **No notification appears.** Check the logs with `journalctl --user -u toggle_keys_notifier.service`. If you see `couldn't connect to display`, your session did not pass `DISPLAY` to systemd. Reinstall with `./install.sh --display :1`, using the value of `echo $DISPLAY` from your terminal.
 - **`sudo: a password is required`.** Make sure `/etc/sudoers` includes `@includedir /etc/sudoers.d`. Then run the installer again.
