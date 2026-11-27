@@ -11,6 +11,11 @@ import sys
 import tempfile
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_NAME = "Toggle Keys Notifier"
+AUTHOR = "Muhammet Sarican"
+REPO_URL = "https://github.com/muhammetsarican/toggle_keys_notifier"
+FEEDBACK_EMAIL = "muhammetsarican.info@gmail.com"
+LICENSE = "MIT"
 VERSION_FILE = os.path.join(APP_DIR, "VERSION")
 INSTALL_CONF = os.path.join(APP_DIR, "install.conf")
 

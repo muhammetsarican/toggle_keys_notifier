@@ -7,7 +7,8 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 ## Features
 
 - Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
-- **Settings page** to turn the popup on or off for each key, and to choose the **screen** and **position** of the popup with drag and drop
+- **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screen** and **position** of the popup with drag and drop
+- **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published
 
 # Windows
@@ -63,7 +64,7 @@ The installer:
 1. Installs the system packages: Python 3, `venv`, `tkinter` and `kbd`.
 2. Copies the app to `/opt/toggle_keys_notifier` (owned by root).
 3. Creates a virtual environment in `/opt/toggle_keys_notifier/venv` and installs the packages in [`requirements.txt`](requirements.txt).
-4. Creates the `toggle-keys-notifier` and `toggle-keys-notifier-settings` launchers (linked into `/usr/local/bin`) and adds a **Toggle Keys Notifier Settings** entry to your app menu.
+4. Creates the `toggle-keys-notifier` and `toggle-keys-notifier-menu` launchers (linked into `/usr/local/bin`) and adds a **Toggle Keys Notifier** entry to your app menu.
 5. Adds the sudo rule `/etc/sudoers.d/toggle_keys_notifier`. It lets your user run **only** the notifier as root without a password. Root is needed because the `keyboard` library reads `/dev/input` directly.
 6. Installs, enables and starts the systemd **user** service `toggle_keys_notifier.service`, so the notifier starts at every login.
 
@@ -81,19 +82,24 @@ The installer:
 | `--uninstall`     | Remove everything the installer added                                         |
 | `-h`, `--help`    | Show help                                                                     |
 
-## Settings
+## Menu
 
-Open **Toggle Keys Notifier Settings** from your app menu, or run:
+Open **Toggle Keys Notifier** from your app menu, or run:
 
 ```bash
-toggle-keys-notifier-settings
+toggle-keys-notifier-menu            # opens the Settings tab
+toggle-keys-notifier-menu --about    # opens the About tab
 ```
+
+Right-clicking the app-menu entry also offers **About**. The menu has two tabs: **Settings** and **About**.
+
+## Settings
 
 Changes are saved immediately, and the running notifier picks them up without a restart.
 
 ### Show notification for
 
-The settings page has one switch per key: **Caps Lock**, **Num Lock** and **Scroll Lock**. Turn a switch off to stop the popup for that key.
+The Settings tab has one switch per key: **Caps Lock**, **Num Lock** and **Scroll Lock**. Turn a switch off to stop the popup for that key.
 
 ### Position
 
@@ -122,6 +128,16 @@ Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
 ```
 
 `"monitor": ""` means the primary monitor. `"custom_position": false` uses the default bottom-centre position.
+
+## About
+
+The About tab shows:
+
+- the installed version,
+- the developer,
+- links to the GitHub page, feedback email and license.
+
+**Check for updates** looks up the latest version on GitHub. If a newer one exists, it shows the `install.sh --update` command, with a **Copy** button. Updates also install automatically (see below).
 
 ## Updates (OTA)
 

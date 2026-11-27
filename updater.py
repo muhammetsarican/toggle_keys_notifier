@@ -9,7 +9,6 @@ itself in place on the new code.
 Run `python updater.py --check` to only print the installed/latest versions.
 """
 import os
-import fcntl
 import platform
 import re
 import shutil
@@ -96,6 +95,8 @@ def _safe_extract(archive_path, dest):
 
 def perform_update(conf):
     """Download the configured branch and re-run its installer. Raises on failure."""
+    import fcntl  # Linux only; imported here so the module also loads on other systems.
+
     # Only one update at a time (automatic OTA check vs. `install.sh --update`). The lock file
     # sits next to the install dir because the installer recreates the install dir itself.
     with open(conf["PREFIX"].rstrip("/") + ".lock", "w") as lock:

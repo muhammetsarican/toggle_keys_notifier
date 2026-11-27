@@ -2,7 +2,7 @@ import os
 import tkinter
 
 import customtkinter as ctk
-from PIL import Image, ImageTk
+from PIL import Image
 
 import app_config
 from ui import position
@@ -24,16 +24,13 @@ COLOR_CENTER_LINE = "#7a7a7a"
 COLOR_TEXT = "#c8c8c8"
 
 
-class SettingsWindow(ctk.CTk):
-    """Settings page: notification switches per toggle key and the popup position."""
+class SettingsTab(ctk.CTkFrame):
+    """Settings tab of the menu: notification switches per toggle key and the popup position."""
 
-    def __init__(self):
-        super().__init__()
-        ctk.set_appearance_mode("dark")
-
-        self.title("Toggle Keys Notifier Settings")
-        self.resizable(False, False)
-        self._set_icon()
+    def __init__(self, master, on_layout_change=None):
+        super().__init__(master, fg_color="transparent")
+        # Called when the content size changes (e.g. the monitor map), so the window can refit.
+        self._on_layout_change = on_layout_change or (lambda: None)
 
         self.settings = app_config.load_settings()
         self.vars = {}
@@ -90,7 +87,7 @@ class SettingsWindow(ctk.CTk):
                      font=ctk.CTkFont(size=11), text_color="gray70", justify="left"
                      ).grid(row=5, column=0, padx=20, sticky="w")
         for key, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)):
-            self.bind(f"<KeyPress-{key}>", lambda e, dx=dx, dy=dy: self._on_nudge(e, dx, dy))
+            self.winfo_toplevel().bind(f"<KeyPress-{key}>", lambda e, dx=dx, dy=dy: self._on_nudge(e, dx, dy))
 
         # Locks, exact values and readout
         controls = ctk.CTkFrame(self, fg_color="transparent")
@@ -122,14 +119,6 @@ class SettingsWindow(ctk.CTk):
                       command=self._on_reset).grid(row=0, column=1, padx=(0, 10))
         ctk.CTkButton(buttons, text="Test", width=90, command=self._on_test).grid(row=0, column=2)
 
-    def _set_icon(self):
-        path = os.path.join(app_config.APP_DIR, "icons", "final", "light", "default.png")
-        try:
-            self._icon = ImageTk.PhotoImage(Image.open(path))
-            self.iconphoto(True, self._icon)
-        except Exception:
-            pass
-
     # ------------------------------------------------------------------ #
     # State helpers
     # ------------------------------------------------------------------ #
@@ -143,7 +132,7 @@ class SettingsWindow(ctk.CTk):
             app_config.log("could not save settings:", e)
 
     def _popup_size(self):
-        scaling = ctk.ScalingTracker.get_window_scaling(self)
+        scaling = ctk.ScalingTracker.get_window_scaling(self.winfo_toplevel())
         return round(position.POPUP_WIDTH * scaling), round(position.POPUP_HEIGHT * scaling)
 
     def _current_monitor(self):
@@ -186,13 +175,7 @@ class SettingsWindow(ctk.CTk):
             self.canvas_height = int(max(CANVAS_MIN_HEIGHT, min(CANVAS_MAX_HEIGHT, wanted)))
             self.canvas.configure(height=self.canvas_height)
         self._sync_widgets()
-        self._fit_window()
-
-    def _fit_window(self):
-        """CustomTkinter starts windows at a fixed default size; size this one to its contents."""
-        self.update_idletasks()
-        scaling = ctk.ScalingTracker.get_window_scaling(self)
-        self.geometry(f"{round(self.winfo_reqwidth() / scaling)}x{round(self.winfo_reqheight() / scaling)}")
+        self._on_layout_change()
 
     def _layout(self):
         """Scale and origin that fit all monitors into the canvas."""
@@ -321,8 +304,9 @@ class SettingsWindow(ctk.CTk):
         self._set_position(self._current_monitor(), x, y)
 
     def _on_nudge(self, event, dx, dy):
-        # Leave the arrow keys to the text fields while one of them is being edited.
-        if isinstance(self.focus_get(), tkinter.Entry) or self._current_monitor() is None:
+        # Only while the Settings tab is shown, and not while a text field is being edited.
+        if not self.winfo_ismapped() or isinstance(self.focus_get(), tkinter.Entry) \
+                or self._current_monitor() is None:
             return
         step = 10 if event.state & 0x0001 else 1  # Shift held
         x, y = self._current_offset()
