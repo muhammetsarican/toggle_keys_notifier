@@ -9,6 +9,8 @@
 #
 # Usage:
 #   ./install.sh [options]
+#   curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- [options]
 #
 # Options:
 #   --prefix DIR      Install directory (default: /opt/toggle_keys_notifier)
@@ -25,7 +27,8 @@ APP_NAME="toggle_keys_notifier"
 SERVICE_NAME="${APP_NAME}.service"
 SUDOERS_FILE="/etc/sudoers.d/${APP_NAME}"
 BIN_LINK="/usr/local/bin/toggle-keys-notifier"
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_URL="${TKN_REPO_URL:-https://github.com/muhammetsarican/toggle_keys_notifier}"
+REPO_REF="${TKN_REF:-main}"
 
 PREFIX="/opt/${APP_NAME}"
 TARGET_USER=""
@@ -39,6 +42,32 @@ warn()  { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die()   { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() { sed -n '3,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
+
+# --------------------------------------------------------------------------- #
+# Bootstrap: when piped from curl there are no project files next to the
+# script, so download the repository and run the installer from that copy.
+# --------------------------------------------------------------------------- #
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+if [[ -z "$SCRIPT_PATH" || ! -f "$SCRIPT_PATH" || ! -f "$(dirname "$SCRIPT_PATH")/main.py" ]]; then
+    tmp_dir="$(mktemp -d)"
+    trap 'rm -rf "$tmp_dir"' EXIT
+    archive_url="${REPO_URL}/archive/${REPO_REF}.tar.gz"
+    info "Downloading Toggle Keys Notifier ($REPO_REF) from $REPO_URL..."
+    if command -v curl >/dev/null; then
+        curl -fsSL "$archive_url" -o "$tmp_dir/src.tar.gz" || die "download failed: $archive_url"
+    elif command -v wget >/dev/null; then
+        wget -qO "$tmp_dir/src.tar.gz" "$archive_url" || die "download failed: $archive_url"
+    else
+        die "curl or wget is required to download the project."
+    fi
+    mkdir "$tmp_dir/src"
+    tar -xzf "$tmp_dir/src.tar.gz" -C "$tmp_dir/src" --strip-components=1 || die "could not extract $archive_url"
+    [[ -f "$tmp_dir/src/install.sh" ]] || die "install.sh not found in the downloaded archive."
+    status=0
+    bash "$tmp_dir/src/install.sh" "$@" </dev/null || status=$?
+    exit "$status"
+fi
+SRC_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 
 ORIG_ARGS=("$@")
 while [[ $# -gt 0 ]]; do

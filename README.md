@@ -20,7 +20,31 @@ The installer supports these package managers: **apt** (Debian, Ubuntu, Mint, Po
 
 ## Installation
 
-Clone the project and run the installer as your normal user. It asks for your sudo password when it needs it.
+### Quick install (one command)
+
+Run this as your normal user. The script asks for your sudo password when it needs it.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash
+```
+
+To pass installer options, add `bash -s --` and then the options:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- --no-service
+```
+
+The script downloads the latest version of the project into a temporary folder, installs it, and then deletes the temporary folder. Use `wget -qO-` instead of `curl -fsSL` if you prefer wget.
+
+> Piping a script into `bash` runs it immediately. If you'd like to read it first, download it, look through it, then run it:
+>
+> ```bash
+> curl -fsSLO https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh
+> less install.sh
+> bash install.sh
+> ```
+
+### Install from a clone
 
 ```bash
 git clone https://github.com/muhammetsarican/toggle_keys_notifier.git
@@ -51,7 +75,7 @@ The installer:
 
 ### Updating
 
-Pull the latest changes and run the installer again:
+Run the quick install command again, or pull the latest changes in your clone and run the installer:
 
 ```bash
 git pull
