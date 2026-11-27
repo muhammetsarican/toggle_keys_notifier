@@ -6,7 +6,7 @@ import queue
 import os
 import time
 import app_config
-from ui import position
+from ui import active_screen, position
 
 # How long to wait for the lock state to change after a key press.
 STATE_CHANGE_TIMEOUT = 0.2
@@ -95,7 +95,12 @@ class uiCreate(ctk.CTk):
         # CustomTkinter scales the window size (not its position) with the display scaling.
         scaling = ctk.ScalingTracker.get_window_scaling(self)
         size = (round(position.POPUP_WIDTH * scaling), round(position.POPUP_HEIGHT * scaling))
-        return position.popup_origins(self.settings_watcher.get(), popup_size=size)
+        settings = self.settings_watcher.get()
+        monitors = position.list_monitors()
+        active = None
+        if settings.get("screen_mode") == "active":
+            active, _method = active_screen.detect(monitors, self)
+        return position.popup_origins(settings, monitors, size, active_name=active)
 
     def _display(self, content, duration):
         """Show `content` on every selected screen for `duration` ms.

@@ -34,6 +34,7 @@ KEY_LABELS = {
     "numlock": "Num Lock",
     "scrolllock": "Scroll Lock",
 }
+SCREEN_MODES = ("selected", "active")
 DEFAULT_SETTINGS = {
     "capslock": True,
     "numlock": True,
@@ -42,6 +43,8 @@ DEFAULT_SETTINGS = {
     "auto_update": True,
     # Popup placement (see ui/position.py): monitors to show it on, "" = primary monitor.
     "monitors": [""],
+    # "selected" = on the monitors above, "active" = only on the screen the user works on.
+    "screen_mode": "selected",
     # False = default bottom-centre placement; True = use position_x/position_y.
     "custom_position": False,
     # Offset of the popup centre from the monitor centre, in pixels (x right, y down).
@@ -113,6 +116,8 @@ def load_settings():
                     continue
                 if isinstance(value, list):
                     value = [v for v in value if isinstance(v, str)] or list(default)
+                if key == "screen_mode" and value not in SCREEN_MODES:
+                    continue
                 settings[key] = value
     except (OSError, ValueError):
         pass

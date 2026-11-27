@@ -3,7 +3,8 @@
 The position is stored relative to the *centre* of the chosen monitor:
 (0, 0) is the exact centre, x grows to the right and y grows downwards.
 "Lock X" / "Lock Y" pin that axis to the centre (0).
-The popup can be shown on several monitors at once; the same offset is used on each.
+The popup can be shown on several monitors at once, or only on the active screen
+(see ui/active_screen.py); the same offset is used on each.
 """
 from screeninfo import get_monitors
 
@@ -91,11 +92,19 @@ def offset_to_screen(monitor, x, y, popup_size=(POPUP_WIDTH, POPUP_HEIGHT)):
     return int(round(left)), int(round(top))
 
 
-def popup_origins(settings, monitors=None, popup_size=(POPUP_WIDTH, POPUP_HEIGHT)):
-    """Top-left screen coordinates of the popup on every selected monitor ([] if none detected)."""
+def target_names(settings, active_name=None):
+    """Monitor names to show the popup on. In "active" mode that is the active screen, or the
+    primary monitor when the active screen could not be detected."""
+    if settings.get("screen_mode") == "active":
+        return [active_name] if active_name else [""]
+    return selected_names(settings)
+
+
+def popup_origins(settings, monitors=None, popup_size=(POPUP_WIDTH, POPUP_HEIGHT), active_name=None):
+    """Top-left screen coordinates of the popup on every target monitor ([] if none detected)."""
     monitors = list_monitors() if monitors is None else monitors
     origins = []
-    for monitor in find_monitors(monitors, selected_names(settings)):
+    for monitor in find_monitors(monitors, target_names(settings, active_name)):
         x, y = resolve_offset(settings, monitor, popup_size)
         origins.append(offset_to_screen(monitor, x, y, popup_size))
     return origins

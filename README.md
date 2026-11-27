@@ -7,7 +7,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 ## Features
 
 - Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
-- **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several) and the **position** of the popup with drag and drop
+- **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
 
@@ -103,6 +103,17 @@ The Settings tab has one switch per key: **Caps Lock**, **Num Lock** and **Scrol
 
 ### Screens and position
 
+- **Show on:** choose **Selected screens** to show the popup on the screens ticked below, or **Active screen** to show it only on the screen you're working on.
+  - In Active screen mode the tick boxes are disabled, the map shows a box on every screen, and the settings page shows which screen is active right now.
+  - How the active screen is found:
+
+    | Desktop | Active screen | Detected via |
+    | --- | --- | --- |
+    | KDE Plasma (Wayland or X11) | The screen with the mouse pointer (KDE's default), or the screen of the focused window if *Active screen follows mouse* is off in KDE's settings | KWin |
+    | Other X11 desktops | The screen with the mouse pointer | The X server |
+    | GNOME on Wayland and other Wayland desktops | Can't be detected: Wayland doesn't let apps see where the pointer or focused window is | – |
+
+  - If the active screen can't be detected, the popup is shown on the primary screen, and the settings page says so.
 - **Screens:** tick every monitor the popup should appear on. It's shown on all ticked monitors at the same time, in the same position relative to each screen's centre. The list is detected automatically; press ⟳ after plugging in or removing a monitor. At least one screen stays ticked.
   - The primary monitor is remembered as "primary", so it follows whichever screen is primary.
   - Ticked monitors that aren't connected are skipped. If none of them is connected, the popup uses the primary monitor.
@@ -124,6 +135,7 @@ Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
   "scrolllock": false,
   "auto_update": true,
   "monitors": ["", "HDMI-A-1"],
+  "screen_mode": "selected",
   "custom_position": true,
   "position_x": 0,
   "position_y": 400,
@@ -132,7 +144,7 @@ Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
 }
 ```
 
-In `"monitors"`, `""` means the primary monitor; the example shows the popup on the primary monitor and on HDMI-A-1. A `"monitor"` value from version 1.2.0 is carried over automatically. `"custom_position": false` uses the default bottom-centre position.
+`"screen_mode"` is `"selected"` (the screens in `"monitors"`) or `"active"` (only the active screen). In `"monitors"`, `""` means the primary monitor; the example shows the popup on the primary monitor and on HDMI-A-1. A `"monitor"` value from version 1.2.0 is carried over automatically. `"custom_position": false` uses the default bottom-centre position.
 
 ## About
 

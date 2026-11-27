@@ -6,7 +6,7 @@ import customtkinter as ctk
 from PIL import Image
 
 import app_config
-from ui import position
+from ui import active_screen, position
 
 CANVAS_WIDTH = 640
 CANVAS_MIN_HEIGHT = 140
@@ -16,6 +16,9 @@ CANVAS_PADDING = 14
 SNAP_DISTANCE = 3
 PREVIEW_MS = 2500
 SCREENS_PER_ROW = 3
+MODE_LABELS = {"selected": "Selected screens", "active": "Active screen"}
+# How often the detected active screen is refreshed while the Settings tab is open.
+ACTIVE_STATUS_MS = 1000
 
 COLOR_MONITOR = "#3a3a3a"
 COLOR_MONITOR_SELECTED = "#4a4a4a"
@@ -43,6 +46,7 @@ class SettingsTab(ctk.CTkFrame):
         self._anchor = None        # monitor whose box is being dragged / whose offset is shown
         self._previews = []
         self._preview_job = None
+        self._status_job = None
 
         self.grid_columnconfigure(0, weight=1)
         self._build_key_section()
@@ -70,9 +74,20 @@ class SettingsTab(ctk.CTkFrame):
     def _build_position_section(self):
         self._section_title("Screens and position", 2)
 
+        # Where to show the popup: the ticked screens, or only the active one
+        mode = ctk.CTkFrame(self, fg_color="transparent")
+        mode.grid(row=3, column=0, padx=20, pady=(0, 8), sticky="ew")
+        ctk.CTkLabel(mode, text="Show on").grid(row=0, column=0, padx=(0, 10))
+        self.mode_button = ctk.CTkSegmentedButton(mode, values=list(MODE_LABELS.values()),
+                                                  command=self._on_mode_changed)
+        self.mode_button.grid(row=0, column=1)
+        self.active_status = ctk.CTkLabel(mode, text="", font=ctk.CTkFont(size=11), text_color="gray70",
+                                          justify="left", anchor="w")
+        self.active_status.grid(row=0, column=2, padx=(14, 0), sticky="w")
+
         # Screen selection: one checkbox per monitor (filled in by _refresh_monitors)
         top = ctk.CTkFrame(self, fg_color="transparent")
-        top.grid(row=3, column=0, padx=20, sticky="ew")
+        top.grid(row=4, column=0, padx=20, sticky="ew")
         top.grid_columnconfigure(0, weight=1)
         self.screens_frame = ctk.CTkFrame(top, fg_color="transparent")
         self.screens_frame.grid(row=0, column=0, sticky="w")
@@ -83,21 +98,21 @@ class SettingsTab(ctk.CTkFrame):
         self.canvas_height = CANVAS_MIN_HEIGHT
         self.canvas = ctk.CTkCanvas(self, width=CANVAS_WIDTH, height=self.canvas_height, bg="#242424",
                                     highlightthickness=0, cursor="fleur")
-        self.canvas.grid(row=5, column=0, padx=20, pady=(10, 4))
+        self.canvas.grid(row=6, column=0, padx=20, pady=(10, 4))
         self.canvas.bind("<ButtonPress-1>", self._on_drag_start)
         self.canvas.bind("<B1-Motion>", self._on_drag_move)
         self.canvas.bind("<ButtonRelease-1>", self._on_drag_end)
-        ctk.CTkLabel(self, text="Tick the screens to show the popup on; the same position is used on each.\n"
-                                "Drag a blue box, or move it with the arrow keys (Shift = 10 px). Positions are\n"
-                                "measured from the centre of the screen (x → right, y → down).",
+        ctk.CTkLabel(self, text="The same position is used on every screen the popup is shown on. Drag a blue\n"
+                                "box, or move it with the arrow keys (Shift = 10 px). Positions are measured\n"
+                                "from the centre of the screen (x → right, y → down).",
                      font=ctk.CTkFont(size=11), text_color="gray70", justify="left"
-                     ).grid(row=6, column=0, padx=20, sticky="w")
+                     ).grid(row=7, column=0, padx=20, sticky="w")
         for key, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)):
             self.winfo_toplevel().bind(f"<KeyPress-{key}>", lambda e, dx=dx, dy=dy: self._on_nudge(e, dx, dy))
 
         # Locks, exact values and readout
         controls = ctk.CTkFrame(self, fg_color="transparent")
-        controls.grid(row=7, column=0, padx=20, pady=(10, 0), sticky="ew")
+        controls.grid(row=8, column=0, padx=20, pady=(10, 0), sticky="ew")
         self.lock_x_var = ctk.BooleanVar(value=self.settings["lock_x"])
         self.lock_y_var = ctk.BooleanVar(value=self.settings["lock_y"])
         ctk.CTkSwitch(controls, text="Lock X to centre", variable=self.lock_x_var,
@@ -106,7 +121,7 @@ class SettingsTab(ctk.CTkFrame):
                       command=self._on_lock_changed).grid(row=0, column=1, sticky="w")
 
         values = ctk.CTkFrame(self, fg_color="transparent")
-        values.grid(row=8, column=0, padx=20, pady=(10, 0), sticky="ew")
+        values.grid(row=9, column=0, padx=20, pady=(10, 0), sticky="ew")
         self.entries = {}
         for column, axis in enumerate(("x", "y")):
             ctk.CTkLabel(values, text=axis.upper()).grid(row=0, column=column * 2, padx=(0 if axis == "x" else 16, 6))
@@ -119,7 +134,7 @@ class SettingsTab(ctk.CTkFrame):
         self.readout.grid(row=0, column=4, padx=(20, 0))
 
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=9, column=0, padx=20, pady=(16, 20), sticky="ew")
+        buttons.grid(row=10, column=0, padx=20, pady=(16, 20), sticky="ew")
         buttons.grid_columnconfigure(0, weight=1)
         ctk.CTkButton(buttons, text="Reset", width=90, fg_color="gray30", hover_color="gray40",
                       command=self._on_reset).grid(row=0, column=1, padx=(0, 10))
@@ -141,9 +156,16 @@ class SettingsTab(ctk.CTkFrame):
         scaling = ctk.ScalingTracker.get_window_scaling(self.winfo_toplevel())
         return round(position.POPUP_WIDTH * scaling), round(position.POPUP_HEIGHT * scaling)
 
-    def _selected(self):
-        """Connected monitors the popup is shown on."""
+    def _active_mode(self):
+        return self.settings.get("screen_mode") == "active"
+
+    def _ticked(self):
+        """Connected monitors ticked in the screen list."""
         return position.find_monitors(self.monitors, position.selected_names(self.settings))
+
+    def _selected(self):
+        """Monitors the popup can appear on: the ticked ones, or any screen in active mode."""
+        return list(self.monitors) if self._active_mode() else self._ticked()
 
     def _anchor_monitor(self):
         """The selected monitor whose offset is shown/edited (the dragged one while dragging)."""
@@ -274,9 +296,15 @@ class SettingsTab(ctk.CTkFrame):
 
     def _sync_widgets(self):
         """Update every widget from self.settings."""
-        selected = self._selected()
+        active_mode = self._active_mode()
+        self.mode_button.set(MODE_LABELS["active" if active_mode else "selected"])
+        ticked = self._ticked()
         for monitor, var in self.screen_vars:
-            var.set(any(monitor is s for s in selected))
+            var.set(any(monitor is s for s in ticked))
+        # The screen list only applies to "Selected screens".
+        for checkbox in self.screens_frame.winfo_children():
+            checkbox.configure(state="disabled" if active_mode else "normal")
+        self._update_active_status()
 
         x, y = self._current_offset()
         for axis, value, locked in (("x", x, self.settings["lock_x"]), ("y", y, self.settings["lock_y"])):
@@ -291,7 +319,7 @@ class SettingsTab(ctk.CTkFrame):
     def _show_hint(self, text):
         if text:
             self.screens_hint.configure(text=text)
-            self.screens_hint.grid(row=4, column=0, padx=20, sticky="w")
+            self.screens_hint.grid(row=5, column=0, padx=20, sticky="w")
             self.after(3000, lambda: self.screens_hint.grid_remove())
         else:
             self.screens_hint.grid_remove()
@@ -299,6 +327,30 @@ class SettingsTab(ctk.CTkFrame):
     # ------------------------------------------------------------------ #
     # Events
     # ------------------------------------------------------------------ #
+    def _update_active_status(self, schedule=False):
+        """Show which screen is active right now (refreshed every second in active mode)."""
+        if self._status_job is not None:
+            self.after_cancel(self._status_job)
+            self._status_job = None
+        if not self._active_mode():
+            self.active_status.configure(text="")
+            return
+        if self.winfo_ismapped() or not schedule:
+            name, method = active_screen.detect(self.monitors, self)
+            if name:
+                self.active_status.configure(text=f"Now: {name}  (detected via {method})", text_color="gray70")
+            else:
+                self.active_status.configure(
+                    text="Your desktop doesn't tell apps which screen is active,\n"
+                         "so the popup is shown on the primary screen.", text_color=COLOR_WARNING)
+        self._status_job = self.after(ACTIVE_STATUS_MS, lambda: self._update_active_status(schedule=True))
+
+    def _on_mode_changed(self, label):
+        mode = next(key for key, text in MODE_LABELS.items() if text == label)
+        self._update_settings(screen_mode=mode)
+        self._anchor = None
+        self._sync_widgets()
+
     def _on_screen_toggled(self, monitor, var):
         names = list(self.settings["monitors"])
         if var.get():
@@ -397,7 +449,7 @@ class SettingsTab(ctk.CTkFrame):
 
     def _on_reset(self):
         defaults = copy.deepcopy(app_config.DEFAULT_SETTINGS)
-        keys = ("monitors", "custom_position", "position_x", "position_y", "lock_x", "lock_y")
+        keys = ("monitors", "screen_mode", "custom_position", "position_x", "position_y", "lock_x", "lock_y")
         self._update_settings(**{k: defaults[k] for k in keys})
         self.lock_x_var.set(defaults["lock_x"])
         self.lock_y_var.set(defaults["lock_y"])
@@ -405,10 +457,11 @@ class SettingsTab(ctk.CTkFrame):
         self._sync_widgets()
 
     def _on_test(self):
-        """Show a sample popup at the chosen position on every selected screen."""
+        """Show a sample popup at the chosen position on every screen it would appear on now."""
         self._close_preview()
         icon = os.path.join(app_config.APP_DIR, "icons", "final", "light", "open", "caps-lock-finally.png")
-        for left, top in position.popup_origins(self.settings, self.monitors, self._popup_size()):
+        active = active_screen.detect(self.monitors, self)[0] if self._active_mode() else None
+        for left, top in position.popup_origins(self.settings, self.monitors, self._popup_size(), active):
             preview = ctk.CTkToplevel(self)
             preview.overrideredirect(True)
             preview.geometry(f"{position.POPUP_WIDTH}x{position.POPUP_HEIGHT}+{left}+{top}")
