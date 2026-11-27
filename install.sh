@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+#
+# Toggle Keys Notifier - Linux installer
+#
+# Installs the app system-wide, creates a Python virtual environment with its
+# dependencies, grants the desktop user password-less sudo for *only* the app
+# command (the `keyboard` library needs root to read /dev/input), and registers
+# a systemd user service so the notifier starts automatically at login.
+#
+# Usage:
+#   ./install.sh [options]
+#
+# Options:
+#   --prefix DIR      Install directory (default: /opt/toggle_keys_notifier)
+#   --user NAME       Desktop user that runs the notifier (default: the user who ran sudo)
+#   --display VALUE   Fallback X display if the session does not provide one (default: current $DISPLAY or :0)
+#   --skip-deps       Do not install system packages with the distro package manager
+#   --no-service      Do not install/enable the systemd user service
+#   --uninstall       Remove everything this script installed
+#   -h, --help        Show this help
+#
+set -euo pipefail
+
+APP_NAME="toggle_keys_notifier"
+SERVICE_NAME="${APP_NAME}.service"
+SUDOERS_FILE="/etc/sudoers.d/${APP_NAME}"
+BIN_LINK="/usr/local/bin/toggle-keys-notifier"
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+PREFIX="/opt/${APP_NAME}"
+TARGET_USER=""
+FALLBACK_DISPLAY="${DISPLAY:-}"
+SKIP_DEPS=0
+NO_SERVICE=0
+UNINSTALL=0
+
+info()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+warn()  { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
+die()   { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+usage() { sed -n '3,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
+
+ORIG_ARGS=("$@")
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --prefix)     PREFIX="${2:?--prefix needs a value}"; shift 2 ;;
+        --user)       TARGET_USER="${2:?--user needs a value}"; shift 2 ;;
+        --display)    FALLBACK_DISPLAY="${2:?--display needs a value}"; shift 2 ;;
+        --skip-deps)  SKIP_DEPS=1; shift ;;
+        --no-service) NO_SERVICE=1; shift ;;
+        --uninstall)  UNINSTALL=1; shift ;;
+        -h|--help)    usage; exit 0 ;;
+        *)            die "unknown option: $1 (see --help)" ;;
+    esac
+done
+
+[[ "$(uname -s)" == "Linux" ]] || die "this installer only supports Linux."
+
+# Re-run as root, remembering the invoking user's display (sudo strips $DISPLAY).
+if [[ $EUID -ne 0 ]]; then
+    command -v sudo >/dev/null || die "please run this script as root."
+    info "Root privileges are required, re-running with sudo..."
+    extra=()
+    [[ -n "$FALLBACK_DISPLAY" && ! " ${ORIG_ARGS[*]} " =~ " --display " ]] && extra=(--display "$FALLBACK_DISPLAY")
+    exec sudo bash "$0" "${ORIG_ARGS[@]}" "${extra[@]}"
+fi
+
+PREFIX="${PREFIX%/}"
+[[ "$PREFIX" == /* ]] || die "--prefix must be an absolute path."
+[[ "$PREFIX" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "--prefix may only contain letters, digits, '.', '_', '-' and '/'."
+VENV_DIR="${PREFIX}/venv"
+VENV_PY="${VENV_DIR}/bin/python"
+LAUNCHER="${PREFIX}/toggle-keys-notifier"
+MARKER="${PREFIX}/.toggle_keys_notifier_install"
+
+TARGET_USER="${TARGET_USER:-${SUDO_USER:-}}"
+[[ -n "$TARGET_USER" && "$TARGET_USER" != "root" ]] \
+    || die "could not determine the desktop user. Run the script as your normal user, or pass --user NAME."
+id "$TARGET_USER" >/dev/null 2>&1 || die "user '$TARGET_USER' does not exist."
+TARGET_UID="$(id -u "$TARGET_USER")"
+TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+UNIT_DIR="${TARGET_HOME}/.config/systemd/user"
+UNIT_FILE="${UNIT_DIR}/${SERVICE_NAME}"
+FALLBACK_DISPLAY="${FALLBACK_DISPLAY:-:0}"
+
+# Run `systemctl --user` as the target user. Returns non-zero if their user manager is not running.
+user_systemctl() {
+    [[ -S "/run/user/${TARGET_UID}/bus" ]] || return 1
+    runuser -u "$TARGET_USER" -- env \
+        XDG_RUNTIME_DIR="/run/user/${TARGET_UID}" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${TARGET_UID}/bus" \
+        systemctl --user "$@"
+}
+
+# --------------------------------------------------------------------------- #
+# Uninstall
+# --------------------------------------------------------------------------- #
+if [[ $UNINSTALL -eq 1 ]]; then
+    info "Uninstalling Toggle Keys Notifier for user '$TARGET_USER'..."
+    if [[ -f "$UNIT_FILE" ]]; then
+        user_systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
+        rm -f "$UNIT_FILE"
+        user_systemctl daemon-reload 2>/dev/null || true
+        info "Removed systemd user service."
+    fi
+    rm -f "$SUDOERS_FILE" && info "Removed $SUDOERS_FILE."
+    [[ -L "$BIN_LINK" ]] && rm -f "$BIN_LINK"
+    if [[ -f "$MARKER" ]]; then
+        rm -rf "$PREFIX"
+        info "Removed $PREFIX."
+    fi
+    info "Done."
+    exit 0
+fi
+
+# --------------------------------------------------------------------------- #
+# 1. System dependencies
+# --------------------------------------------------------------------------- #
+install_system_deps() {
+    if command -v apt-get >/dev/null; then
+        info "Installing system packages with apt..."
+        DEBIAN_FRONTEND=noninteractive apt-get update
+        DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv python3-pip python3-tk kbd
+    elif command -v dnf >/dev/null; then
+        info "Installing system packages with dnf..."
+        dnf install -y python3 python3-pip python3-tkinter kbd
+    elif command -v yum >/dev/null; then
+        info "Installing system packages with yum..."
+        yum install -y python3 python3-pip python3-tkinter kbd
+    elif command -v pacman >/dev/null; then
+        info "Installing system packages with pacman..."
+        pacman -S --needed --noconfirm python python-pip tk kbd
+    elif command -v zypper >/dev/null; then
+        info "Installing system packages with zypper..."
+        zypper --non-interactive install python3 python3-pip python3-tk kbd
+    else
+        warn "Unsupported package manager. Please install manually: Python 3 (with venv), Tk for Python (tkinter) and kbd (dumpkeys)."
+    fi
+}
+
+if [[ $SKIP_DEPS -eq 0 ]]; then
+    install_system_deps
+else
+    info "Skipping system package installation (--skip-deps)."
+fi
+
+command -v python3 >/dev/null || die "python3 not found."
+python3 -c 'import tkinter' 2>/dev/null || die "Python tkinter module is missing. Install your distro's python3-tk / tk package."
+python3 -c 'import venv, ensurepip' 2>/dev/null || die "Python venv module is missing. Install your distro's python3-venv package."
+command -v dumpkeys >/dev/null || warn "'dumpkeys' (kbd package) not found; the keyboard library may not work."
+
+# --------------------------------------------------------------------------- #
+# 2. Copy application files (root-owned so the sudo rule cannot be abused)
+# --------------------------------------------------------------------------- #
+info "Installing application files to $PREFIX..."
+if [[ -d "$PREFIX" && ! -f "$MARKER" && -n "$(ls -A "$PREFIX")" ]]; then
+    die "$PREFIX is not empty and was not created by this installer. Choose another --prefix."
+fi
+if [[ "$SRC_DIR" != "$PREFIX" ]]; then
+    rm -rf "$PREFIX"
+    mkdir -p "$PREFIX"
+    tar -C "$SRC_DIR" \
+        --exclude=.git --exclude='__pycache__' --exclude='*.pyc' --exclude=venv --exclude=.venv \
+        -cf - . | tar -C "$PREFIX" --no-same-owner -xf -
+fi
+touch "$MARKER"
+
+# --------------------------------------------------------------------------- #
+# 3. Python virtual environment
+# --------------------------------------------------------------------------- #
+info "Creating Python virtual environment in $VENV_DIR..."
+rm -rf "$VENV_DIR"
+python3 -m venv "$VENV_DIR"
+"$VENV_PY" -m pip install --disable-pip-version-check --quiet --upgrade pip
+"$VENV_PY" -m pip install --disable-pip-version-check --quiet -r "${PREFIX}/requirements.txt"
+
+# --------------------------------------------------------------------------- #
+# 4. Launcher script
+# --------------------------------------------------------------------------- #
+info "Creating launcher $LAUNCHER..."
+cat > "$LAUNCHER" <<EOF
+#!/bin/sh
+# Generated by install.sh - starts Toggle Keys Notifier as root via a restricted sudo rule.
+export DISPLAY="\${DISPLAY:-${FALLBACK_DISPLAY}}"
+if [ -z "\${XAUTHORITY:-}" ] && [ -f "\$HOME/.Xauthority" ]; then
+    export XAUTHORITY="\$HOME/.Xauthority"
+fi
+exec sudo -n "${VENV_PY}" "${PREFIX}/main.py"
+EOF
+
+chown -R root:root "$PREFIX"
+chmod -R u=rwX,go=rX "$PREFIX"
+chmod 755 "$LAUNCHER"
+ln -sf "$LAUNCHER" "$BIN_LINK"
+
+# --------------------------------------------------------------------------- #
+# 5. sudoers rule (only this exact command, no password)
+# --------------------------------------------------------------------------- #
+info "Writing sudo rule $SUDOERS_FILE..."
+if ! grep -Eqs '^[@#]includedir[[:space:]]+/etc/sudoers.d' /etc/sudoers; then
+    warn "/etc/sudoers does not include /etc/sudoers.d; add '@includedir /etc/sudoers.d' with visudo."
+fi
+tmp_sudoers="$(mktemp)"
+trap 'rm -f "$tmp_sudoers"' EXIT
+cat > "$tmp_sudoers" <<EOF
+# Managed by toggle_keys_notifier install.sh - remove with: install.sh --uninstall
+Cmnd_Alias TOGGLE_KEYS_NOTIFIER = ${VENV_PY} ${PREFIX}/main.py
+Defaults!TOGGLE_KEYS_NOTIFIER env_keep += "DISPLAY XAUTHORITY", !requiretty
+${TARGET_USER} ALL=(root) NOPASSWD: TOGGLE_KEYS_NOTIFIER
+EOF
+visudo -cf "$tmp_sudoers" >/dev/null || die "generated sudoers file is invalid; nothing was changed in /etc/sudoers.d."
+install -m 0440 -o root -g root "$tmp_sudoers" "$SUDOERS_FILE"
+
+# --------------------------------------------------------------------------- #
+# 6. systemd user service
+# --------------------------------------------------------------------------- #
+if [[ $NO_SERVICE -eq 1 ]]; then
+    info "Skipping systemd service (--no-service). Start the app with: toggle-keys-notifier"
+elif ! command -v systemctl >/dev/null; then
+    warn "systemd not found; skipping service. Add 'toggle-keys-notifier' to your desktop's autostart instead."
+else
+    info "Installing systemd user service $UNIT_FILE..."
+    runuser -u "$TARGET_USER" -- mkdir -p "$UNIT_DIR"
+    cat > "$UNIT_FILE" <<EOF
+[Unit]
+Description=Toggle Keys Notifier
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=${LAUNCHER}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+    chown "$TARGET_USER:" "$UNIT_FILE"
+    chmod 644 "$UNIT_FILE"
+
+    if user_systemctl daemon-reload; then
+        user_systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || warn "could not enable $SERVICE_NAME."
+        user_systemctl restart "$SERVICE_NAME" || warn "service failed to start; check: journalctl --user -u $SERVICE_NAME"
+        info "Service enabled and started."
+    else
+        warn "The systemd user manager of '$TARGET_USER' is not running (not logged in?)."
+        warn "After logging in, run: systemctl --user daemon-reload && systemctl --user enable --now $SERVICE_NAME"
+    fi
+fi
+
+info "Toggle Keys Notifier installed successfully."
+cat <<EOF
+
+  Install dir : $PREFIX
+  Launcher    : $BIN_LINK
+  Sudo rule   : $SUDOERS_FILE
+  Service     : $( [[ $NO_SERVICE -eq 1 ]] && echo "not installed" || echo "$UNIT_FILE" )
+
+  Logs        : journalctl --user -u $SERVICE_NAME -f
+  Uninstall   : sudo $PREFIX/install.sh --uninstall --prefix $PREFIX
+EOF
