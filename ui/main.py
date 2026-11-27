@@ -8,8 +8,13 @@ import time
 import app_config
 from ui import active_screen, position
 
-# How long to wait for the lock state to change after a key press.
-STATE_CHANGE_TIMEOUT = 0.2
+# How long to wait for a lock key's state to change after it is pressed / released.
+PRESS_TOGGLE_TIMEOUT = 0.05
+RELEASE_TOGGLE_TIMEOUT = 0.15
+# How often the remembered lock states are re-synced with the system (e.g. changed by another app).
+LOCK_SYNC_MS = 1000
+# A key press without a release after this long is forgotten (its release event was missed).
+PENDING_EXPIRY = 10.0
 POPUP_DURATION_MS = 3000
 UPDATED_POPUP_DURATION_MS = 6000
 
@@ -54,9 +59,11 @@ class uiCreate(ctk.CTk):
         # One popup window per selected screen; this window is the first, more are added as needed.
         self._windows = [self]
         self._keyLabels = {}
+        # Lock keys being pressed: {name: (state snapshot, state shown on press or None, time)}.
+        self._pendingLocks = {}
 
-        # Instance copy, so the class-level defaults are not shared/mutated. Only used as a
-        # fallback for keys whose state cannot be read from the system.
+        # Instance copy, so the class-level defaults are not shared/mutated. The last known state
+        # of each lock key (kept in sync with the system by _syncLockStates).
         self.keysFirstState = dict(self.keysFirstState)
         for key in self.keysFirstState.keys():
             self.keysFirstState[key] = bool(self.readLedState(key))
@@ -73,6 +80,7 @@ class uiCreate(ctk.CTk):
         else:
             self._display(("splash",), POPUP_DURATION_MS)
         self.after(50, self._processEvents)
+        self.after(LOCK_SYNC_MS, self._syncLockStates)
 
     # ------------------------------------------------------------------ #
     # Popup windows
@@ -233,26 +241,14 @@ class uiCreate(ctk.CTk):
     # ------------------------------------------------------------------ #
     # Lock key state
     #
-    # The state is read from the system after every press instead of being
-    # remembered and flipped: flipping drifts (missed presses, auto-repeat,
-    # duplicate devices) and then shows the opposite state forever.
+    # The state is read from the system (keyboard LEDs on Linux, the toggle
+    # bit on Windows) instead of being remembered and flipped: flipping drifts
+    # (missed presses, auto-repeat, duplicate devices).
+    #
+    # Timing matters: with XKB (X11 and Wayland) a lock key is switched ON when
+    # it is pressed, but switched OFF only when it is released. So the state is
+    # decided on press if it changes right away, otherwise on release.
     # ------------------------------------------------------------------ #
-    @staticmethod
-    def _waitForChange(read):
-        """Return the lock state after a key press.
-
-        When the key event arrives the system usually still reports the *old* state, so wait
-        until it changes. If it does not change in time, the state had already been updated
-        before the first read, so the current value is the right one.
-        """
-        before = read()
-        deadline = time.monotonic() + STATE_CHANGE_TIMEOUT
-        while True:
-            time.sleep(0.01)
-            current = read()
-            if current != before or time.monotonic() >= deadline:
-                return current
-
     @staticmethod
     def readLeds(key_name):
         """{led path: on?} for every keyboard LED of this lock key."""
@@ -275,38 +271,81 @@ class uiCreate(ctk.CTk):
         """Lock state from the keyboard LEDs (majority of devices), or None if there is no LED."""
         return cls._majority(cls.readLeds(key_name).values())
 
-    def LinuxKeyState(self, key_name):
-        before = self.readLeds(key_name)
-        if not before:
-            # No LED exposed for this key: fall back to flipping the remembered state.
-            self.keysFirstState[key_name] = not self.keysFirstState[key_name]
-            return self.keysFirstState[key_name]
+    def _readLockState(self, keyState, osName):
+        """{source: on?}: one entry per keyboard LED on Linux, the toggle bit on Windows."""
+        if osName == "Linux":
+            return self.readLeds(keyState["name"])
+        if osName == "Windows":
+            # Low bit of GetKeyState = toggle state (the return value is a signed SHORT).
+            return {"GetKeyState": bool(ctypes.WinDLL("User32.dll").GetKeyState(keyState["code"]) & 1)}
+        return {}
 
-        deadline = time.monotonic() + STATE_CHANGE_TIMEOUT
+    def _waitForToggle(self, keyState, osName, before, timeout):
+        """The new state if the lock state changes from `before` within `timeout`, else None.
+        Only sources that changed are counted, so a device whose LED is not driven (or lags
+        behind) cannot outvote the ones that actually toggled."""
+        deadline = time.monotonic() + timeout
         while True:
-            time.sleep(0.01)
-            now = self.readLeds(key_name)
-            # Trust the LEDs that toggled since the press: a device whose LED is not driven
-            # (or lags behind) cannot outvote the ones that actually changed.
-            changed = [on for path, on in now.items() if path in before and before[path] != on]
+            now = self._readLockState(keyState, osName)
+            changed = [on for source, on in now.items() if source in before and before[source] != on]
             if changed:
-                state = self._majority(changed)
-                break
+                return self._majority(changed)
             if time.monotonic() >= deadline:
-                # Nothing toggled: the LEDs were already updated before the first read.
-                state = self._majority(now.values() or before.values())
-                break
-        self.keysFirstState[key_name] = state
+                return None
+            time.sleep(0.005)
+
+    def lockKeyPressed(self, keyState, osName):
+        """Lock key pressed. Returns the new state if it is already known (key switched on),
+        or None: then lockKeyReleased decides once the key is released (key switched off)."""
+        name = keyState["name"]
+        before = self._readLockState(keyState, osName)
+        if not before:
+            # The state cannot be read (no LED for this key): fall back to flipping it.
+            self._pendingLocks.pop(name, None)
+            self.keysFirstState[name] = not self.keysFirstState[name]
+            return self.keysFirstState[name]
+        current = self._majority(before.values())
+        if current != self.keysFirstState[name]:
+            # The system switched it before this event arrived: that is the new state.
+            state = current
+        else:
+            state = self._waitForToggle(keyState, osName, before, PRESS_TOGGLE_TIMEOUT)
+        if state is None:
+            # Not switched yet: it is being switched off, which happens on release.
+            self._pendingLocks[name] = (before, None, time.monotonic())
+            return None
+        self.keysFirstState[name] = state
+        # Checked again on release, in case it still changes (then the shown state was wrong).
+        self._pendingLocks[name] = (self._readLockState(keyState, osName), state, time.monotonic())
         return state
 
-    def WindowsKeyState(self, code):
-        user32 = ctypes.WinDLL("User32.dll")
-        # Low bit of GetKeyState = toggle state (the return value is a signed SHORT).
-        return self._waitForChange(lambda: bool(user32.GetKeyState(code) & 1))
+    def lockKeyReleased(self, keyState, osName):
+        """Lock key released. Returns the new state if it was not shown yet (decided on release,
+        or different from what was shown on press), else None."""
+        name = keyState["name"]
+        pending = self._pendingLocks.pop(name, None)
+        if pending is None:
+            return None
+        snapshot, shown, _pressed_at = pending
+        state = self._waitForToggle(keyState, osName, snapshot, RELEASE_TOGGLE_TIMEOUT)
+        if state is None:
+            if shown is not None:
+                return None  # nothing changed since the press: the shown state is right
+            # Nothing changed since the press: it had already changed before the press was
+            # seen, so the current state is the new one.
+            state = self._majority(self._readLockState(keyState, osName).values())
+        self.keysFirstState[name] = state
+        return state if state != shown else None
 
-    def is_capslock_on(self, keyState, os):
-        if os=="Linux":
-            return self.LinuxKeyState(keyState["name"])
-        if os=="Windows":
-            return self.WindowsKeyState(keyState["code"])
-        return None
+    def _syncLockStates(self):
+        """Keep the remembered states in line with the system (Tk main thread, once a second)."""
+        now = time.monotonic()
+        for name in list(self.keysFirstState):
+            pending = self._pendingLocks.get(name)
+            if pending is not None and now - pending[2] < PENDING_EXPIRY:
+                continue  # key is being pressed: lockKeyReleased will update it
+            self._pendingLocks.pop(name, None)  # release event was missed
+            led = self.readLedState(name)
+            if led is not None:
+                self.keysFirstState[name] = led
+        self.after(LOCK_SYNC_MS, self._syncLockStates)

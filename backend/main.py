@@ -25,8 +25,19 @@ class KeyboardEvent:
         return None
 
     def on_key_press(self, event, root=None):
-        if root is None:
+        key = self._match(event) if root is not None else None
+        if key is None:
             return
-        key = self._match(event)
-        if key is not None:
-            root.showFrame(key["ui"], root.is_capslock_on(key, self.os_name))
+        # Known right away when the key is switched on; otherwise decided on release.
+        state = root.lockKeyPressed(key, self.os_name)
+        if state is not None:
+            root.showFrame(key["ui"], state)
+
+    def on_key_release(self, event, root=None):
+        key = self._match(event) if root is not None else None
+        if key is None:
+            return
+        # A lock key is switched off only when it is released (XKB), so decide here.
+        state = root.lockKeyReleased(key, self.os_name)
+        if state is not None:
+            root.showFrame(key["ui"], state)

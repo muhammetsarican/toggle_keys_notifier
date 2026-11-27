@@ -238,7 +238,9 @@ If you set the notifier up by hand with the steps in older versions of this READ
 ## Troubleshooting
 
 - **No notification appears.** Check the logs with `journalctl --user -u toggle_keys_notifier.service`. If you see `couldn't connect to display`, your session did not pass `DISPLAY` to systemd. Reinstall with `./install.sh --display :1`, using the value of `echo $DISPLAY` from your terminal.
-- **The popup shows the wrong state (on vs off).** The notifier reads the real state from the keyboard LEDs in `/sys/class/leds` after every press, so it can't drift out of sync. Check that `ls /sys/class/leds | grep lock` lists your keyboard. Keys without an LED fall back to switching the last known state on each press.
+- **The popup shows the wrong state (on vs off).** The notifier reads the real state from the keyboard LEDs in `/sys/class/leds`, so it can't drift out of sync. Check that `ls /sys/class/leds | grep lock` lists your keyboard. Keys without an LED fall back to switching the last known state on each press.
+  - A lock key turns **on** when you press it, so the "on" popup appears straight away.
+  - It turns **off** only when you release it (standard X11/Wayland keyboard behaviour), so the "off" popup appears as you let go.
 - **`sudo: a password is required`.** Make sure `/etc/sudoers` includes `@includedir /etc/sudoers.d`. Then run the installer again.
 
 ## License

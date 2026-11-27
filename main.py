@@ -25,7 +25,11 @@ if __name__=="__main__":
             return
         keyboardkey.on_key_press(event, root)
 
+    def on_release(event):
+        last_press.pop(event.scan_code, None)
+        keyboardkey.on_key_release(event, root)
+
     keyboard.on_press(on_press)
-    keyboard.on_release(lambda event: last_press.pop(event.scan_code, None))
+    keyboard.on_release(on_release)
     start_background_updates(root)
     root.mainloop()
