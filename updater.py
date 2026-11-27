@@ -9,6 +9,7 @@ itself in place on the new code.
 Run `python updater.py --check` to only print the installed/latest versions.
 """
 import os
+import fcntl
 import platform
 import re
 import shutil
@@ -95,6 +96,17 @@ def _safe_extract(archive_path, dest):
 
 def perform_update(conf):
     """Download the configured branch and re-run its installer. Raises on failure."""
+    # Only one update at a time (automatic OTA check vs. `install.sh --update`). The lock file
+    # sits next to the install dir because the installer recreates the install dir itself.
+    with open(conf["PREFIX"].rstrip("/") + ".lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("another update is already running") from None
+        _perform_update_locked(conf)
+
+
+def _perform_update_locked(conf):
     archive_url = f"{conf['REPO_URL'].rstrip('/')}/archive/{conf['REPO_REF']}.tar.gz"
     with tempfile.TemporaryDirectory(prefix="tkn-update-") as tmp:
         archive = os.path.join(tmp, "src.tar.gz")
@@ -170,17 +182,32 @@ def start_background_updates(app):
     threading.Thread(target=_update_loop, args=(app, conf, watcher), name="ota-updater", daemon=True).start()
 
 
-if __name__ == "__main__":
+def main(argv):
+    """`updater.py --check` prints the versions; without it (as root) installs a newer version.
+
+    Prefer `install.sh --update`, which also restarts the notifier afterwards.
+    """
     conf = read_install_conf()
     if conf is None:
-        sys.exit("This is not an install.sh installation (install.conf not found).")
-    latest = fetch_latest_version(conf)
-    print(f"installed: {app_config.get_version()}  latest: {latest}")
-    if "--check" not in sys.argv:
-        if parse_version(latest) <= parse_version(app_config.get_version()):
+        return "This is not an install.sh installation (install.conf not found)."
+    try:
+        current = app_config.get_version()
+        latest = fetch_latest_version(conf)
+        print(f"installed: {current}  latest: {latest}", flush=True)
+        if "--check" in argv:
+            return None
+        if parse_version(latest) <= parse_version(current):
             print("Already up to date.")
-        elif os.geteuid() != 0:
-            sys.exit("Run as root to install the update.")
-        else:
-            perform_update(conf)
-            print("Updated. Restart the notifier: systemctl --user restart toggle_keys_notifier.service")
+            return None
+        if os.geteuid() != 0:
+            return "Run as root to install the update."
+        perform_update(conf)
+    except Exception as e:
+        return f"update failed: {e}"
+    if "--from-installer" not in argv:
+        print("Updated. Restart the notifier: systemctl --user restart toggle_keys_notifier.service")
+    return None
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

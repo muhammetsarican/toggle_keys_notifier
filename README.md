@@ -77,6 +77,7 @@ The installer:
 | `--skip-deps`     | Do not install system packages                                                |
 | `--no-service`    | Do not install the systemd user service                                       |
 | `--no-start`      | Install and enable the service, but do not (re)start it (used by OTA updates) |
+| `--update`        | Update an existing install to the latest version, keeping its install options |
 | `--uninstall`     | Remove everything the installer added                                         |
 | `-h`, `--help`    | Show help                                                                     |
 
@@ -117,23 +118,39 @@ The new version number shows in the popup when the notifier starts. Update activ
 journalctl --user -u toggle_keys_notifier.service | grep toggle_keys_notifier
 ```
 
-To check for an update by hand:
+### Updating by hand
+
+Use the installer's `--update` option to update right away. Any of these works:
 
 ```bash
-/opt/toggle_keys_notifier/venv/bin/python /opt/toggle_keys_notifier/updater.py --check   # show installed and latest version
-sudo /opt/toggle_keys_notifier/venv/bin/python /opt/toggle_keys_notifier/updater.py       # install the latest version now
+# one command, no clone needed
+curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- --update
+
+# from the installed copy
+sudo /opt/toggle_keys_notifier/install.sh --update
+
+# from your clone
+./install.sh --update
+```
+
+`--update` does the following:
+
+- Checks GitHub for a newer version, and does nothing if you're already up to date.
+- Installs the update with the options you originally installed with (user, display, `--no-service`, branch).
+- Restarts the notifier.
+- Restores the previous version if the update fails.
+
+If you installed with a custom `--prefix`, pass it again. To only see the installed and latest versions:
+
+```bash
+/opt/toggle_keys_notifier/venv/bin/python /opt/toggle_keys_notifier/updater.py --check
 ```
 
 To turn automatic updates off, set `"auto_update": false` in `~/.config/toggle_keys_notifier/settings.json`.
 
-> **Publishing a new version (maintainers):** bump the number in [`VERSION`](VERSION) (for example `1.1.0` → `1.2.0`) and push to `main`. Installed copies pick it up at their next check.
+> **Publishing a new version (maintainers):** bump the number in [`VERSION`](VERSION) (for example `1.1.0` → `1.2.0`) and push to `main`. Installed copies pick it up at their next automatic check, or right away with `--update`.
 
-You can also update right away by running the quick install command again, or by pulling the latest changes in your clone and running the installer:
-
-```bash
-git pull
-./install.sh
-```
+To reinstall from scratch, for example to change install options, run the installer without `--update`.
 
 ## Managing the service
 
