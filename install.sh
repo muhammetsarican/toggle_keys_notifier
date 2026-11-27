@@ -245,14 +245,23 @@ info "Installing application files to $PREFIX..."
 if [[ -d "$PREFIX" && ! -f "$MARKER" && -n "$(ls -A "$PREFIX")" ]]; then
     die "$PREFIX is not empty and was not created by this installer. Choose another --prefix."
 fi
+# Version being replaced (empty on a fresh install), to tell the notifier it was updated.
+previous_version=""
+[[ -f "$MARKER" ]] && previous_version="$(cat "${PREFIX}/VERSION" 2>/dev/null || true)"
 if [[ "$SRC_DIR" != "$PREFIX" ]]; then
     rm -rf "$PREFIX"
     mkdir -p "$PREFIX"
     tar -C "$SRC_DIR" \
         --exclude=.git --exclude='__pycache__' --exclude='*.pyc' --exclude=venv --exclude=.venv \
+        --exclude=.updated_from \
         -cf - . | tar -C "$PREFIX" --no-same-owner -xf -
 fi
 touch "$MARKER"
+new_version="$(cat "${PREFIX}/VERSION" 2>/dev/null || true)"
+if [[ -n "$previous_version" && -n "$new_version" && "$previous_version" != "$new_version" ]]; then
+    # Read (and removed) by the notifier on its next start to show an "Updated" popup.
+    printf '%s\n' "$previous_version" > "${PREFIX}/.updated_from"
+fi
 
 # Install options, read by the OTA updater (updater.py) to re-run this script on update.
 cat > "$INSTALL_CONF" <<EOF

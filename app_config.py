@@ -7,6 +7,7 @@ user's* config directory (resolved through $SUDO_USER when running as root).
 import json
 import os
 import platform
+import re
 import sys
 import tempfile
 
@@ -18,6 +19,8 @@ FEEDBACK_EMAIL = "muhammetsarican.info@gmail.com"
 LICENSE = "MIT"
 VERSION_FILE = os.path.join(APP_DIR, "VERSION")
 INSTALL_CONF = os.path.join(APP_DIR, "install.conf")
+# Written by install.sh when it replaces an older version; holds that old version.
+UPDATED_FROM_FILE = os.path.join(APP_DIR, ".updated_from")
 
 # Notification toggles: setting name -> key code used by the UI/backend.
 KEYS = {
@@ -55,6 +58,20 @@ def get_version():
             return f.read().strip() or "0.0.0"
     except OSError:
         return "0.0.0"
+
+
+def pop_updated_from():
+    """The version this install was just updated from (and forget it), or None."""
+    try:
+        with open(UPDATED_FROM_FILE) as f:
+            previous = f.read().strip()
+    except OSError:
+        return None
+    try:
+        os.remove(UPDATED_FROM_FILE)
+    except OSError:
+        pass
+    return previous if re.fullmatch(r"\d+(\.\d+){0,3}", previous) else None
 
 
 def _user_home():

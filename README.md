@@ -9,7 +9,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 - Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screen** and **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
-- **OTA updates**: installed copies update themselves when a new version is published
+- **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
 
 # Windows
 
@@ -147,6 +147,8 @@ The notifier updates itself. About a minute after it starts, and then every 6 ho
 2. runs its `install.sh` with your original install options (saved in `/opt/toggle_keys_notifier/install.conf`),
 3. restarts itself on the new version.
 
+After an update, the next time the notifier starts it shows an **Updated 👍🫰** popup in the usual popup position, with the old and new version (for example `1.1.1 → 1.2.0`). This happens however the update was installed: automatically, with `--update`, or by running the installer again.
+
 If an update fails partway (for example, the network drops while packages are downloading), the previous version is restored and the update is tried again at the next check.
 
 The new version number shows in the popup when the notifier starts. Update activity is written to the service log:
@@ -225,6 +227,8 @@ If you set the notifier up by hand with the steps in older versions of this READ
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
+
+The emoji artwork in `icons/final/updated.png` comes from [Noto Emoji](https://github.com/googlefonts/noto-emoji) by Google, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) and [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 ## Feedback
 

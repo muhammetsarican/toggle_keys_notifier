@@ -10,6 +10,7 @@ from ui import position
 # How long to wait for the lock state to change after a key press.
 STATE_CHANGE_TIMEOUT = 0.2
 POPUP_DURATION_MS = 3000
+UPDATED_POPUP_DURATION_MS = 6000
 
 class uiCreate(ctk.CTk):
     # __init__ method create an ui and at first it shows developer info
@@ -67,15 +68,36 @@ class uiCreate(ctk.CTk):
         self.grid_rowconfigure((0, 1), weight=1)
         self.grid_columnconfigure((0), weight=1)
 
-        ctk.CTkLabel(self, text="",
-                    image=self.imageGenerator("default", (70, 70), state=None), bg_color=(self.theme()["bg"])
-                    ).grid(padx=5, pady=5, row=0, column=0, sticky="ew")
+        updatedFrom = app_config.pop_updated_from()
+        if updatedFrom:
+            # First start after an update: say so instead of showing the developer info.
+            self._buildUpdatedSplash(updatedFrom)
+            duration = UPDATED_POPUP_DURATION_MS
+        else:
+            ctk.CTkLabel(self, text="",
+                        image=self.imageGenerator("default", (70, 70), state=None), bg_color=(self.theme()["bg"])
+                        ).grid(padx=5, pady=5, row=0, column=0, sticky="ew")
 
-        ctk.CTkLabel(self, text=f"Developed\nby Muhammet Sarican\nversion: {app_config.get_version()}",font=("Consolas", 10), bg_color=(self.theme()["bg"]), text_color=(self.theme()["text"])
-                    ).grid(padx=5, pady=5, row=1, column=0, sticky="ew")
+            ctk.CTkLabel(self, text=f"Developed\nby Muhammet Sarican\nversion: {app_config.get_version()}",font=("Consolas", 10), bg_color=(self.theme()["bg"]), text_color=(self.theme()["text"])
+                        ).grid(padx=5, pady=5, row=1, column=0, sticky="ew")
+            duration = POPUP_DURATION_MS
 
-        self._hideJob = self.after(POPUP_DURATION_MS, self.withdraw)
+        self._hideJob = self.after(duration, self.withdraw)
         self.after(50, self._processEvents)
+
+    def _buildUpdatedSplash(self, previousVersion):
+        path = os.path.join(app_config.APP_DIR, "icons", "final", "updated.png")
+        try:
+            image = Image.open(path)
+            height = 52
+            emoji = ctk.CTkImage(dark_image=image, size=(round(image.width * height / image.height), height))
+            ctk.CTkLabel(self, text="", image=emoji, bg_color=(self.theme()["bg"])
+                         ).grid(padx=5, pady=(10, 0), row=0, column=0, sticky="ew")
+        except OSError:
+            pass
+        ctk.CTkLabel(self, text=f"Updated!\n{previousVersion} → {app_config.get_version()}",
+                     font=("Consolas", 12, "bold"), bg_color=(self.theme()["bg"]), text_color=(self.theme()["text"])
+                     ).grid(padx=5, pady=(0, 8), row=1, column=0, sticky="ew")
 
     def showFrame(self, key=None, state=None):
         """Show the popup for a key. Safe to call from any thread."""
