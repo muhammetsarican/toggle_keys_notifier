@@ -109,6 +109,8 @@ The notifier updates itself. About a minute after it starts, and then every 6 ho
 2. runs its `install.sh` with your original install options (saved in `/opt/toggle_keys_notifier/install.conf`),
 3. restarts itself on the new version.
 
+If an update fails partway (for example, the network drops while packages are downloading), the previous version is restored and the update is tried again at the next check.
+
 The new version number shows in the popup when the notifier starts. Update activity is written to the service log:
 
 ```bash

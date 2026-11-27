@@ -58,8 +58,9 @@ def settings_path():
     if platform.system() == "Windows":
         base = os.environ.get("APPDATA") or os.path.join(_user_home(), "AppData", "Roaming")
     else:
-        base = os.environ.get("XDG_CONFIG_HOME") if os.geteuid() != 0 else None
-        base = base or os.path.join(_user_home(), ".config")
+        # Always ~/.config (not $XDG_CONFIG_HOME): the root notifier cannot see the user's
+        # environment, so both processes must agree on a fixed location.
+        base = os.path.join(_user_home(), ".config")
     return os.path.join(base, "toggle_keys_notifier", "settings.json")
 
 

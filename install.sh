@@ -69,7 +69,7 @@ if [[ -z "$SCRIPT_PATH" || ! -f "$SCRIPT_PATH" || ! -f "$(dirname "$SCRIPT_PATH"
     tar -xzf "$tmp_dir/src.tar.gz" -C "$tmp_dir/src" --strip-components=1 || die "could not extract $archive_url"
     [[ -f "$tmp_dir/src/install.sh" ]] || die "install.sh not found in the downloaded archive."
     status=0
-    bash "$tmp_dir/src/install.sh" "$@" </dev/null || status=$?
+    bash "$tmp_dir/src/install.sh" ${1+"$@"} </dev/null || status=$?
     exit "$status"
 fi
 SRC_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
@@ -97,12 +97,16 @@ if [[ $EUID -ne 0 ]]; then
     info "Root privileges are required, re-running with sudo..."
     extra=()
     [[ -n "$FALLBACK_DISPLAY" && ! " ${ORIG_ARGS[*]} " =~ " --display " ]] && extra=(--display "$FALLBACK_DISPLAY")
-    exec sudo bash "$0" "${ORIG_ARGS[@]}" "${extra[@]}"
+    # `env` carries the repository settings across sudo, which would otherwise drop them.
+    exec sudo env TKN_REPO_URL="$REPO_URL" TKN_REF="$REPO_REF" \
+        bash "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"} ${extra[@]+"${extra[@]}"}
 fi
 
 PREFIX="${PREFIX%/}"
 [[ "$PREFIX" == /* ]] || die "--prefix must be an absolute path."
 [[ "$PREFIX" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "--prefix may only contain letters, digits, '.', '_', '-' and '/'."
+[[ -z "$FALLBACK_DISPLAY" || "$FALLBACK_DISPLAY" =~ ^[A-Za-z0-9._:-]+$ ]] || die "invalid --display value: $FALLBACK_DISPLAY"
+[[ "$REPO_URL" =~ ^https://[A-Za-z0-9._/-]+$ && "$REPO_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "invalid TKN_REPO_URL / TKN_REF."
 VENV_DIR="${PREFIX}/venv"
 VENV_PY="${VENV_DIR}/bin/python"
 LAUNCHER="${PREFIX}/toggle-keys-notifier"
@@ -148,6 +152,8 @@ if [[ $UNINSTALL -eq 1 ]]; then
         rm -rf "$PREFIX"
         info "Removed $PREFIX."
     fi
+    # Backup left behind by an interrupted OTA update.
+    [[ -f "${PREFIX}.bak/.toggle_keys_notifier_install" ]] && rm -rf "${PREFIX}.bak"
     info "Done."
     exit 0
 fi

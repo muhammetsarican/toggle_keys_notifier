@@ -11,6 +11,7 @@ Run `python updater.py --check` to only print the installed/latest versions.
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -63,7 +64,11 @@ def _http_get(url):
 
 
 def fetch_latest_version(conf):
-    return _http_get(_raw_file_url(conf, "VERSION")).decode().strip()
+    latest = _http_get(_raw_file_url(conf, "VERSION")).decode("utf-8", "replace").strip()
+    # Guard against error pages/captive portals being parsed as a (huge) version number.
+    if not re.fullmatch(r"\d+(\.\d+){0,3}", latest):
+        raise ValueError(f"unexpected remote VERSION content: {latest[:40]!r}")
+    return latest
 
 
 def check_for_update(conf):
@@ -113,7 +118,21 @@ def perform_update(conf):
         if conf.get("NO_SERVICE") == "1":
             cmd.append("--no-service")
         env = dict(os.environ, TKN_REPO_URL=conf["REPO_URL"], TKN_REF=conf["REPO_REF"])
-        subprocess.run(cmd, check=True, env=env, stdin=subprocess.DEVNULL, timeout=INSTALL_TIMEOUT)
+
+        # The installer deletes and recreates the install dir; if it fails half-way (e.g. pip has
+        # no network) the notifier would not start again. Keep a copy and roll back on failure.
+        prefix = conf["PREFIX"].rstrip("/")
+        backup = prefix + ".bak"
+        shutil.rmtree(backup, ignore_errors=True)
+        shutil.copytree(prefix, backup, symlinks=True)
+        try:
+            subprocess.run(cmd, check=True, env=env, stdin=subprocess.DEVNULL, timeout=INSTALL_TIMEOUT)
+        except BaseException:
+            app_config.log("update failed, restoring the previous version")
+            shutil.rmtree(prefix, ignore_errors=True)
+            os.rename(backup, prefix)
+            raise
+        shutil.rmtree(backup, ignore_errors=True)
 
 
 def restart_in_place():

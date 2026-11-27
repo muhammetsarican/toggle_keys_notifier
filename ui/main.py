@@ -4,6 +4,7 @@ from PIL import Image
 import glob
 from screeninfo import get_monitors
 import os
+import time
 import app_config
 
 class uiCreate(ctk.CTk):
@@ -43,39 +44,16 @@ class uiCreate(ctk.CTk):
 
         monitors = get_monitors()
 
-        def setFirstState(key_name):
-            paths = glob.glob(f"/sys/class/leds/*::{key_name}/brightness")
-            for path in paths:
-                try:
-                    with open(path) as f:
-                        if f.read().strip() == '1':
-                            self.keysFirstState[key_name]=True
-                except Exception:
-                    continue
-            else: 
-                self.keysFirstState[key_name]=False
-        
+        # Instance copy, so the class-level defaults are not shared/mutated.
+        self.keysFirstState = dict(self.keysFirstState)
         for key in self.keysFirstState.keys():
-            setFirstState(key)
-        
-        def getScreenSize():
-            width=monitors[0].width 
-            height=0
-            for monitor in monitors:
-                if monitor.height>height:
-                    height=monitor.height
-            return {"width":width,"height":height}
+            self.keysFirstState[key] = bool(self.readLedState(key))
 
-        screenSize=getScreenSize()
-        
-        screen_width=screenSize["width"]
-        screen_height=screenSize["height"]
-        # screen_width=self.winfo_screenwidth()
-        # screen_height=self.winfo_screenheight()
-        
-        width=(screen_width/2)-(150/2)
-        height=screen_height-175
-        
+        # Show the box at the bottom centre of the primary monitor (taking its offset into account).
+        primary = next((m for m in monitors if getattr(m, "is_primary", False)), monitors[0])
+        width = primary.x + (primary.width - 150) / 2
+        height = primary.y + primary.height - 175
+
         self.geometry(f"150x125+{int(width)}+{int(height)}")
         self.overrideredirect(True)
         
@@ -156,11 +134,31 @@ class uiCreate(ctk.CTk):
                     return path
         return None
 
+    @staticmethod
+    def readLedState(key_name):
+        """Real lock state from the keyboard LEDs: True/False, or None if no LED is exposed."""
+        found = False
+        for path in glob.glob(f"/sys/class/leds/*::{key_name}/brightness"):
+            try:
+                with open(path) as f:
+                    found = True
+                    if f.read().strip() not in ("", "0"):
+                        return True
+            except OSError:
+                continue
+        return False if found else None
+
     def LinuxKeyState(self, key_name):
-            if self.keysFirstState[key_name]:
-                self.keysFirstState[key_name]=False
-            else:
-                self.keysFirstState[key_name]=True
+            previous = self.keysFirstState[key_name]
+            # The display server updates the LED a few ms after the key press, so wait briefly
+            # for it. Using the real LED state keeps the popup correct even if a press was missed.
+            led = self.readLedState(key_name)
+            deadline = time.monotonic() + 0.3
+            while led is not None and led == previous and time.monotonic() < deadline:
+                time.sleep(0.02)
+                led = self.readLedState(key_name)
+            # No LED exposed for this key: fall back to flipping the remembered state.
+            self.keysFirstState[key_name] = (not previous) if led is None else led
             return self.keysFirstState[key_name]
             
 
