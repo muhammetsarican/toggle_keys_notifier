@@ -7,7 +7,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 ## Features
 
 - Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
-- **Settings page** to turn the popup on or off for each key
+- **Settings page** to turn the popup on or off for each key, and to choose the **screen** and **position** of the popup with drag and drop
 - **OTA updates**: installed copies update themselves when a new version is published
 
 # Windows
@@ -89,7 +89,20 @@ Open **Toggle Keys Notifier Settings** from your app menu, or run:
 toggle-keys-notifier-settings
 ```
 
-The settings page has one switch per key: **Caps Lock**, **Num Lock** and **Scroll Lock**. Turn a switch off to stop the popup for that key. Changes are saved immediately, and the running notifier picks them up without a restart.
+Changes are saved immediately, and the running notifier picks them up without a restart.
+
+### Show notification for
+
+The settings page has one switch per key: **Caps Lock**, **Num Lock** and **Scroll Lock**. Turn a switch off to stop the popup for that key.
+
+### Position
+
+- **Screen:** pick the monitor the popup appears on. The list is detected automatically; press ⟳ after plugging in or removing a monitor. **Primary monitor** always follows your current primary screen. If the chosen monitor isn't connected, the popup uses the primary one.
+- **Drag and drop:** the map shows your monitors as they're arranged. Drag the blue box to place the popup, or drop it on another monitor to move it there. Clicking anywhere on the map moves the box to that spot. With the map selected, the arrow keys move the box 1 px at a time, or 10 px with Shift.
+- **Coordinates from the centre:** positions are measured from the **centre of the chosen screen**. `(0, 0)` is the exact centre, x grows to the right and y grows downwards. For example, `(0, 400)` is horizontally centred, 400 px below the centre. The current position is shown next to the **X**/**Y** fields, and you can also type exact values into them.
+- **Lock X to centre / Lock Y to centre:** pins that axis to the centre (0). With X locked, the popup stays horizontally centred and you can only move it up and down.
+- **Kept on screen:** positions are limited so the whole popup stays visible. On a 1080 px tall screen, y can go up to ±477.
+- **Test** shows a sample popup at the chosen position for a moment. **Reset** returns to the default, the bottom centre of the primary monitor.
 
 Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
 
@@ -98,9 +111,17 @@ Settings are stored in `~/.config/toggle_keys_notifier/settings.json`:
   "capslock": true,
   "numlock": true,
   "scrolllock": false,
-  "auto_update": true
+  "auto_update": true,
+  "monitor": "HDMI-A-1",
+  "custom_position": true,
+  "position_x": 0,
+  "position_y": 400,
+  "lock_x": true,
+  "lock_y": false
 }
 ```
+
+`"monitor": ""` means the primary monitor. `"custom_position": false` uses the default bottom-centre position.
 
 ## Updates (OTA)
 

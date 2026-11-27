@@ -31,6 +31,16 @@ DEFAULT_SETTINGS = {
     "scrolllock": True,
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,
+    # Popup placement (see ui/position.py). "" = primary monitor.
+    "monitor": "",
+    # False = default bottom-centre placement; True = use position_x/position_y.
+    "custom_position": False,
+    # Offset of the popup centre from the monitor centre, in pixels (x right, y down).
+    "position_x": 0,
+    "position_y": 0,
+    # Pin the axis to the monitor centre.
+    "lock_x": False,
+    "lock_y": False,
 }
 
 
@@ -71,7 +81,8 @@ def load_settings():
             data = json.load(f)
         if isinstance(data, dict):
             for key, default in DEFAULT_SETTINGS.items():
-                if isinstance(data.get(key), type(default)):
+                # Exact type match, so e.g. true is not accepted as a number.
+                if type(data.get(key)) is type(default):
                     settings[key] = data[key]
     except (OSError, ValueError):
         pass

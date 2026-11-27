@@ -1,0 +1,79 @@
+"""Popup placement shared by the notifier and the settings window.
+
+The position is stored relative to the *centre* of the chosen monitor:
+(0, 0) is the exact centre, x grows to the right and y grows downwards.
+"Lock X" / "Lock Y" pin that axis to the centre (0).
+"""
+from screeninfo import get_monitors
+
+POPUP_WIDTH = 150
+POPUP_HEIGHT = 125
+# Default placement (bottom centre): popup top edge 175 px above the bottom of the screen.
+DEFAULT_BOTTOM_MARGIN = 175
+
+
+def list_monitors():
+    try:
+        return list(get_monitors())
+    except Exception:
+        return []
+
+
+def primary_monitor(monitors):
+    return next((m for m in monitors if getattr(m, "is_primary", False)), monitors[0] if monitors else None)
+
+
+def find_monitor(monitors, name):
+    """The monitor with this name, or the primary one ("" or not connected)."""
+    if name:
+        for m in monitors:
+            if m.name == name:
+                return m
+    return primary_monitor(monitors)
+
+
+def monitor_label(m):
+    return f"{m.name}  {m.width}×{m.height}" + ("  (primary)" if getattr(m, "is_primary", False) else "")
+
+
+def default_offset(monitor, popup_size=(POPUP_WIDTH, POPUP_HEIGHT)):
+    """Offset of the original bottom-centre placement."""
+    popup_h = popup_size[1]
+    return 0, int(round(monitor.height / 2 - DEFAULT_BOTTOM_MARGIN + popup_h / 2))
+
+
+def clamp_offset(monitor, x, y, popup_size=(POPUP_WIDTH, POPUP_HEIGHT)):
+    """Keep the whole popup on the monitor."""
+    max_x = max(0, (monitor.width - popup_size[0]) // 2)
+    max_y = max(0, (monitor.height - popup_size[1]) // 2)
+    return max(-max_x, min(max_x, int(x))), max(-max_y, min(max_y, int(y)))
+
+
+def resolve_offset(settings, monitor, popup_size=(POPUP_WIDTH, POPUP_HEIGHT)):
+    """Offset from the monitor centre to use for these settings (locks and bounds applied)."""
+    if settings.get("custom_position"):
+        x, y = settings.get("position_x", 0), settings.get("position_y", 0)
+    else:
+        x, y = default_offset(monitor, popup_size)
+    if settings.get("lock_x"):
+        x = 0
+    if settings.get("lock_y"):
+        y = 0
+    return clamp_offset(monitor, x, y, popup_size)
+
+
+def offset_to_screen(monitor, x, y, popup_size=(POPUP_WIDTH, POPUP_HEIGHT)):
+    """Top-left screen coordinates of the popup for an offset from the monitor centre."""
+    left = monitor.x + monitor.width / 2 + x - popup_size[0] / 2
+    top = monitor.y + monitor.height / 2 + y - popup_size[1] / 2
+    return int(round(left)), int(round(top))
+
+
+def popup_origin(settings, monitors=None, popup_size=(POPUP_WIDTH, POPUP_HEIGHT)):
+    """Top-left screen coordinates for the popup, or None if no monitor is detected."""
+    monitors = list_monitors() if monitors is None else monitors
+    monitor = find_monitor(monitors, settings.get("monitor", ""))
+    if monitor is None:
+        return None
+    x, y = resolve_offset(settings, monitor, popup_size)
+    return offset_to_screen(monitor, x, y, popup_size)

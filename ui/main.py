@@ -2,10 +2,10 @@ import customtkinter as ctk, ctypes
 from PIL import Image
 import glob
 import queue
-from screeninfo import get_monitors
 import os
 import time
 import app_config
+from ui import position
 
 # How long to wait for the lock state to change after a key press.
 STATE_CHANGE_TIMEOUT = 0.2
@@ -51,20 +51,13 @@ class uiCreate(ctk.CTk):
         self._hideJob = None
         self._imageCache = {}
 
-        monitors = get_monitors()
-
         # Instance copy, so the class-level defaults are not shared/mutated. Only used as a
         # fallback for keys whose state cannot be read from the system.
         self.keysFirstState = dict(self.keysFirstState)
         for key in self.keysFirstState.keys():
             self.keysFirstState[key] = bool(self.readLedState(key))
 
-        # Show the box at the bottom centre of the primary monitor (taking its offset into account).
-        primary = next((m for m in monitors if getattr(m, "is_primary", False)), monitors[0])
-        width = primary.x + (primary.width - 150) / 2
-        height = primary.y + primary.height - 175
-
-        self.geometry(f"150x125+{int(width)}+{int(height)}")
+        self._placePopup()
         self.overrideredirect(True)
 
         self.title("Toggle Keys Notifier")
@@ -101,10 +94,23 @@ class uiCreate(ctk.CTk):
             app_config.log("could not show notification:", e)
         self.after(50, self._processEvents)
 
+    def _placePopup(self):
+        """Move the popup to the monitor/position chosen in the settings (re-read every time,
+        so settings changes and monitor hot-plugging are picked up)."""
+        # CustomTkinter scales the window size (not its position) with the display scaling.
+        scaling = ctk.ScalingTracker.get_window_scaling(self)
+        size = (round(position.POPUP_WIDTH * scaling), round(position.POPUP_HEIGHT * scaling))
+        origin = position.popup_origin(self.settings_watcher.get(), popup_size=size)
+        if origin is None:
+            self.geometry(f"{position.POPUP_WIDTH}x{position.POPUP_HEIGHT}")
+            return
+        self.geometry(f"{position.POPUP_WIDTH}x{position.POPUP_HEIGHT}+{origin[0]}+{origin[1]}")
+
     def _show(self, key, state):
         image = self.imageGenerator(key, (100, 100), state=state)
         # Hide first, so the box is shown again on top of other windows.
         self.withdraw()
+        self._placePopup()
         if self._keyLabel is None:
             # First notification: replace the start-up info with a single, reused image label.
             for child in self.winfo_children():
