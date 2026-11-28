@@ -2,6 +2,7 @@ import customtkinter as ctk
 import tkinter
 from PIL import Image
 import os
+import platform
 import app_config
 import sound
 from ui import active_screen, position
@@ -104,6 +105,9 @@ class uiCreate(ctk.CTk):
     # ------------------------------------------------------------------ #
     def _preparePopupWindow(self, window):
         window.overrideredirect(True)
+        if platform.system() == "Windows":
+            # Borderless windows are not kept above other windows on Windows by default.
+            window.attributes("-topmost", True)
         window.configure(fg_color=self.theme()["bg"])
         window.grid_rowconfigure((0, 1, 2), weight=1)
         window.grid_columnconfigure(0, weight=1)

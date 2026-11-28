@@ -55,8 +55,14 @@ def find_monitors(monitors, names):
     return found
 
 
+def display_name(m):
+    """Readable monitor name: Windows reports names like \\\\.\\DISPLAY1."""
+    name = m.name or "Screen"
+    return name[4:] if name.startswith("\\\\.\\") else name
+
+
 def monitor_label(m):
-    return f"{m.name}  {m.width}×{m.height}" + ("  (primary)" if getattr(m, "is_primary", False) else "")
+    return f"{display_name(m)}  {m.width}×{m.height}" + ("  (primary)" if getattr(m, "is_primary", False) else "")
 
 
 def default_offset(monitor, popup_size=(POPUP_WIDTH, POPUP_HEIGHT)):

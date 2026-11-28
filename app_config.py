@@ -12,7 +12,11 @@ import re
 import sys
 import tempfile
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+# A Windows .exe built with PyInstaller unpacks its files (icons, sounds, VERSION) into
+# sys._MEIPASS; otherwise they are next to this file.
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+APP_DIR = getattr(sys, "_MEIPASS", None) if IS_FROZEN else None
+APP_DIR = APP_DIR or os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "Toggle Keys Notifier"
 AUTHOR = "Muhammet Sarican"
 REPO_URL = "https://github.com/muhammetsarican/toggle_keys_notifier"
@@ -223,4 +227,14 @@ class SettingsWatcher:
 
 
 def log(*args):
-    print("[toggle_keys_notifier]", *args, file=sys.stderr, flush=True)
+    message = " ".join(str(a) for a in ("[toggle_keys_notifier]",) + args)
+    if sys.stderr is not None:
+        print(message, file=sys.stderr, flush=True)
+        return
+    # Windowed .exe: there is no console, so write to a log file in the config directory.
+    try:
+        os.makedirs(config_dir(), exist_ok=True)
+        with open(os.path.join(config_dir(), "log.txt"), "a", encoding="utf-8") as f:
+            f.write(message + "\n")
+    except OSError:
+        pass

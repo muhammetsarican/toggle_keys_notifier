@@ -1,4 +1,5 @@
 import os
+import platform
 import threading
 import webbrowser
 
@@ -58,6 +59,8 @@ class AboutTab(ctk.CTkFrame):
         self.status.grid(row=1, column=0, columnspan=2, pady=(10, 0))
         self.command_entry = ctk.CTkEntry(updates, width=430, font=ctk.CTkFont(family="monospace", size=12))
         self.copy_button = ctk.CTkButton(updates, text="Copy", width=60, command=self._on_copy)
+        self.download_button = ctk.CTkButton(updates, text="Download from GitHub",
+                                             command=lambda: webbrowser.open(f"{app_config.REPO_URL}/releases/latest"))
 
     @staticmethod
     def _value_label(master, text, url):
@@ -76,6 +79,7 @@ class AboutTab(ctk.CTkFrame):
         self.status.configure(text="", text_color=("gray10", "gray90"))
         self.command_entry.grid_remove()
         self.copy_button.grid_remove()
+        self.download_button.grid_remove()
         self._check_result = None
         threading.Thread(target=self._check_worker, daemon=True).start()
         self.after(100, self._poll_check)
@@ -102,8 +106,13 @@ class AboutTab(ctk.CTkFrame):
             self.status.configure(text=f"You're up to date ({current}).", text_color="#6cc070")
             return
         if conf is None:
-            self.status.configure(text=f"Version {value} is available (you have {current}).\n"
-                                       "This copy wasn't installed with install.sh; update it with git pull.")
+            if platform.system() == "Windows" or app_config.IS_FROZEN:
+                # Windows: no automatic updates; the new version is downloaded from GitHub Releases.
+                self.status.configure(text=f"Version {value} is available (you have {current}).")
+                self.download_button.grid(row=2, column=0, columnspan=2, pady=(8, 0))
+            else:
+                self.status.configure(text=f"Version {value} is available (you have {current}).\n"
+                                           "This copy wasn't installed with install.sh; update it with git pull.")
             return
         self._update_command = f"sudo {conf['PREFIX']}/install.sh --update"
         self.status.configure(text=f"Version {value} is available (you have {current}).\n"

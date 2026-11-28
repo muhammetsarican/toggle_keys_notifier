@@ -1,5 +1,6 @@
 import copy
 import os
+import platform
 import subprocess
 import tkinter
 
@@ -99,7 +100,9 @@ class SettingsTab(ctk.CTkFrame):
             self.autostart_var.set(autostart.is_enabled())
         else:
             self.autostart_switch.configure(state="disabled")
-            notes.append("Start at login: available when installed with install.sh.")
+            notes.append("Start at login: Toggle Keys Notifier.exe was not found next to this program."
+                         if platform.system() == "Windows"
+                         else "Start at login: available when installed with install.sh.")
         if not sound.is_available():
             self.sound_switch.configure(state="disabled")
             self.sound_button.configure(state="disabled")
@@ -325,7 +328,7 @@ class SettingsTab(ctk.CTkFrame):
                                fill=pal["selected"] if is_selected else pal["monitor"],
                                outline=COLOR_ACCENT if is_selected else pal["border"], width=2 if is_selected else 1)
             c.create_text((x0 + x1) / 2, y0 + 12, fill=pal["text"], font=("TkDefaultFont", 9),
-                          text=m.name + ("  ★" if getattr(m, "is_primary", False) else ""))
+                          text=position.display_name(m) + ("  ★" if getattr(m, "is_primary", False) else ""))
             if not is_selected:
                 continue
             cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
@@ -389,7 +392,8 @@ class SettingsTab(ctk.CTkFrame):
         if self.winfo_ismapped() or not schedule:
             name, method = active_screen.detect(self.monitors, self)
             if name:
-                self.active_status.configure(text=f"Now: {name}  (detected via {method})", text_color=COLOR_DIM_TEXT)
+                shown = next((position.display_name(m) for m in self.monitors if m.name == name), name)
+                self.active_status.configure(text=f"Now: {shown}  (detected via {method})", text_color=COLOR_DIM_TEXT)
             else:
                 self.active_status.configure(
                     text="Your desktop doesn't tell apps which screen is active,\n"

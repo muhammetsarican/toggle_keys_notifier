@@ -49,6 +49,7 @@ def read_leds(name, paths=None):
 class LockStateWatcher:
     def __init__(self):
         self.os_name = platform.system()
+        self._user32 = ctypes.WinDLL("User32.dll") if self.os_name == "Windows" else None
         self._paths = {}
         self._scanned_at = None
         self._sources = {key["name"]: self._read(key) for key in LOCK_KEYS}
@@ -64,7 +65,7 @@ class LockStateWatcher:
             return read_leds(key["name"], self._paths.get(key["name"]))
         if self.os_name == "Windows":
             # Low bit of GetKeyState = toggle state (the return value is a signed SHORT).
-            return {"GetKeyState": bool(ctypes.WinDLL("User32.dll").GetKeyState(key["code"]) & 1)}
+            return {"GetKeyState": bool(self._user32.GetKeyState(key["code"]) & 1)}
         return {}
 
     def poll(self):

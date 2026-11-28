@@ -6,12 +6,14 @@
 - Other X11 desktops: the screen under the mouse pointer.
 - Other Wayland desktops (e.g. GNOME): Wayland does not let apps see the pointer or the focused
   window, so the active screen cannot be detected (detect() returns None).
+- Windows: the screen under the mouse pointer.
 
 The notifier runs as the desktop user. (Notifiers from before 1.5.0 ran as root; then the
 D-Bus query is run as the desktop user, $SUDO_UID.)
 """
 import glob
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -88,21 +90,27 @@ def _monitor_at(monitors, x, y):
     return None
 
 
+def _pointer_monitor(monitors, widget):
+    try:
+        x, y = widget.winfo_pointerxy()
+    except Exception:
+        return None
+    return _monitor_at(monitors, x, y)
+
+
 def detect(monitors, widget=None):
     """(monitor name, method) of the active screen, or (None, None) if it cannot be detected.
 
-    widget: any Tk widget, used to read the pointer position on X11.
+    widget: any Tk widget, used to read the mouse pointer position.
     """
-    name = kwin_active_output()
-    if name and any(m.name == name for m in monitors):
-        return name, METHOD_KWIN
-    # On Wayland the X pointer position is only updated over X11 windows, so it is not reliable.
-    if widget is not None and not is_wayland_session():
-        try:
-            x, y = widget.winfo_pointerxy()
-        except Exception:
+    if platform.system() == "Linux":
+        name = kwin_active_output()
+        if name and any(m.name == name for m in monitors):
+            return name, METHOD_KWIN
+        # On Wayland the X pointer position is only updated over X11 windows, so it is not reliable.
+        if widget is None or is_wayland_session():
             return None, None
-        monitor = _monitor_at(monitors, x, y)
-        if monitor is not None:
-            return monitor.name, METHOD_POINTER
-    return None, None
+    elif widget is None:
+        return None, None
+    monitor = _pointer_monitor(monitors, widget)
+    return (monitor.name, METHOD_POINTER) if monitor is not None else (None, None)

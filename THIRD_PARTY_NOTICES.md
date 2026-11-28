@@ -30,3 +30,15 @@ The font itself is not included, only an image made with it.
 | packaging (used by CustomTkinter) | Apache-2.0 OR BSD-2-Clause | <https://github.com/pypa/packaging> |
 
 The app also uses Python and Tk from your Linux distribution.
+
+## Bundled into the Windows .exe files
+
+The Windows programs, built with [`build_windows.ps1`](build_windows.ps1), contain the
+packages listed above plus:
+
+| Component | License | Project |
+| --- | --- | --- |
+| Python (with the libraries it ships, such as Tcl/Tk and OpenSSL) | Python Software Foundation License; see Python's `LICENSE.txt` | <https://www.python.org> |
+| PyInstaller bootloader | GPL-2.0-or-later with the bootloader exception, which allows distributing the built programs under any license | <https://pyinstaller.org> |
+
+The Windows release zip has a `licenses` folder with the license files of all of these.

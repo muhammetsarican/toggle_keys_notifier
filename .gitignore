@@ -1,0 +1,10 @@
+# Build output (build_windows.ps1 / PyInstaller)
+build/
+dist/
+*.spec
+.build-venv/
+
+# Local environments and Python caches
+.venv/
+venv/
+__pycache__/

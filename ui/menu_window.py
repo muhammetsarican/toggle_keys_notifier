@@ -1,4 +1,5 @@
 import os
+import platform
 
 import customtkinter as ctk
 from PIL import Image, ImageTk
@@ -32,6 +33,13 @@ class MenuWindow(ctk.CTk):
         self.tabview.set(tab if tab in TABS else "Settings")
 
     def _set_icon(self):
+        if platform.system() == "Windows":
+            # On Windows CustomTkinter replaces the icon with its own unless iconbitmap() is used.
+            try:
+                self.iconbitmap(os.path.join(app_config.APP_DIR, "icons", "keyboard.ico"))
+                return
+            except Exception:
+                pass
         path = os.path.join(app_config.APP_DIR, "icons", "final", "light", "default.png")
         try:
             self._icon = ImageTk.PhotoImage(Image.open(path))

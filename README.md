@@ -7,6 +7,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 ## Features
 
 - Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
+- Runs on **Linux** (installer script) and **Windows** (`.exe` files)
 - **Only reads the key state**: it watches the keyboard lights (LEDs) and never reads your key presses or touches the keyboard, and it runs as your normal user
 - **Dark** and **light** theme, **Start at login** and an optional **sound** when a key is turned on or off, in the menu
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
@@ -15,7 +16,41 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 
 # Windows
 
-### _Coming Soon..._
+## Installation
+
+1. Download `toggle-keys-notifier-windows-<version>.zip` from the [latest release](https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest).
+2. Extract it to a folder that will stay put, for example `%LOCALAPPDATA%\Programs\Toggle Keys Notifier`. Keep the two programs in the same folder:
+   - `Toggle Keys Notifier.exe`: the notifier (shows the popups).
+   - `Toggle Keys Notifier Menu.exe`: the menu (Settings / About).
+3. Run `Toggle Keys Notifier.exe`. If Windows SmartScreen says it "protected your PC", choose **More info → Run anyway**. The programs aren't code-signed.
+4. Open `Toggle Keys Notifier Menu.exe` and turn on **Start at login** in the General section, so the notifier starts every time you log in.
+
+## What's different on Windows
+
+- **Key state:** read from Windows (the toggle state of each key) instead of the keyboard lights.
+- **Active screen:** the screen with the mouse pointer.
+- **Start at login:** adds the notifier to `HKEY_CURRENT_USER\...\CurrentVersion\Run`, so no admin rights are needed.
+- **Settings:** stored in `%APPDATA%\toggle_keys_notifier\settings.json`. Errors are written to `log.txt` in the same folder.
+- **Updates aren't automatic:**
+  1. **About → Check for updates** tells you when a new version exists, with a button to download it.
+  2. To update, end `Toggle Keys Notifier.exe` in Task Manager.
+  3. Replace both `.exe` files with the new ones, then start the notifier again.
+- **Stopping the notifier:** it has no tray icon yet, so end `Toggle Keys Notifier.exe` in Task Manager. Starting it twice is harmless; the second copy exits straight away.
+
+## Building the .exe files yourself
+
+On Windows, with [Python](https://www.python.org/downloads/) 3.9 or newer installed, run this in the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build_windows.ps1
+```
+
+It builds both programs with [PyInstaller](https://pyinstaller.org) into `dist\`. It also creates `dist\toggle-keys-notifier-windows-<version>.zip`, containing the programs and the license files of everything bundled into them.
+
+**Publishing (maintainers):**
+1. Bump [`VERSION`](VERSION) and push.
+2. Publish a GitHub release (for example tag `v1.7.0`).
+3. The [Build Windows](.github/workflows/build-windows.yml) workflow builds the zip on GitHub's Windows machines and attaches it to the release. You can also start that workflow by hand from the **Actions** tab; the zip is then a download on the run's page.
 
 # Linux
 
