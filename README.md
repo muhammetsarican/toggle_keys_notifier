@@ -257,7 +257,7 @@ If you set the notifier up by hand with the steps in older versions of this READ
 
 This project is licensed under the [MIT License](LICENSE).
 
-The emoji artwork in `icons/final/thumbs.png` comes from [Noto Emoji](https://github.com/googlefonts/noto-emoji) by Google, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) and [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+Third-party works keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This includes the 👍🫰 image (`icons/final/thumbs.png`), made from Google's Noto Color Emoji font (SIL Open Font License 1.1), and the Python packages the installer downloads.
 
 ## Feedback
 
