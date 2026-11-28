@@ -1,8 +1,8 @@
 """Shared paths, version and user settings for Toggle Keys Notifier.
 
-The notifier runs as root (via sudo) on Linux, while the settings window runs as
-the normal desktop user, so the settings file always lives in the *desktop
-user's* config directory (resolved through $SUDO_USER when running as root).
+The notifier and the menu run as the normal desktop user. (Versions before 1.5.0
+ran the notifier as root via sudo; when that happens, files are still read from
+and written to the *desktop user's* config directory, resolved through $SUDO_USER.)
 """
 import copy
 import json
@@ -22,6 +22,7 @@ VERSION_FILE = os.path.join(APP_DIR, "VERSION")
 INSTALL_CONF = os.path.join(APP_DIR, "install.conf")
 # Written by install.sh when it replaces an older version; holds that old version.
 UPDATED_FROM_FILE = os.path.join(APP_DIR, ".updated_from")
+VERSION_PATTERN = r"\d+(\.\d+){0,3}"
 
 # Notification toggles: setting name -> key code used by the UI/backend.
 KEYS = {
@@ -35,10 +36,13 @@ KEY_LABELS = {
     "scrolllock": "Scroll Lock",
 }
 SCREEN_MODES = ("selected", "active")
+THEMES = ("dark", "light")
 DEFAULT_SETTINGS = {
     "capslock": True,
     "numlock": True,
     "scrolllock": True,
+    # Colours of the popup and the menu: "dark" or "light".
+    "theme": "dark",
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,
     # Popup placement (see ui/position.py): monitors to show it on, "" = primary monitor.
@@ -64,18 +68,32 @@ def get_version():
         return "0.0.0"
 
 
-def pop_updated_from():
-    """The version this install was just updated from (and forget it), or None."""
-    try:
-        with open(UPDATED_FROM_FILE) as f:
-            previous = f.read().strip()
-    except OSError:
-        return None
-    try:
-        os.remove(UPDATED_FROM_FILE)
-    except OSError:
-        pass
-    return previous if re.fullmatch(r"\d+(\.\d+){0,3}", previous) else None
+def _version_tuple(value):
+    return tuple(int(part) for part in re.findall(r"\d+", value))
+
+
+def updated_from_version():
+    """The version this install was updated from, on the first start of a newer version;
+    otherwise None. The last version that ran is remembered in state.json."""
+    current = get_version()
+    state = _load_json(state_path())
+    previous = state.get("last_version") if isinstance(state.get("last_version"), str) else None
+    if previous is None:
+        # First start with state.json: fall back to the marker install.sh leaves on an update.
+        try:
+            with open(UPDATED_FROM_FILE) as f:
+                previous = f.read().strip() or None
+        except OSError:
+            pass
+    if previous != current:
+        try:
+            _write_json(state_path(), dict(state, last_version=current))
+        except OSError as e:
+            log("could not save state:", e)
+    if previous and re.fullmatch(VERSION_PATTERN, previous) \
+            and _version_tuple(previous) < _version_tuple(current):
+        return previous
+    return None
 
 
 def _user_home():
@@ -90,14 +108,60 @@ def _user_home():
     return os.path.expanduser("~")
 
 
-def settings_path():
+def config_dir():
     if platform.system() == "Windows":
         base = os.environ.get("APPDATA") or os.path.join(_user_home(), "AppData", "Roaming")
     else:
-        # Always ~/.config (not $XDG_CONFIG_HOME): the root notifier cannot see the user's
-        # environment, so both processes must agree on a fixed location.
+        # Always ~/.config (not $XDG_CONFIG_HOME), so every process agrees on one location
+        # (a process started through sudo does not see the user's environment).
         base = os.path.join(_user_home(), ".config")
-    return os.path.join(base, "toggle_keys_notifier", "settings.json")
+    return os.path.join(base, "toggle_keys_notifier")
+
+
+def settings_path():
+    return os.path.join(config_dir(), "settings.json")
+
+
+def state_path():
+    """App state that is not a setting (e.g. the last version that ran)."""
+    return os.path.join(config_dir(), "state.json")
+
+
+def _load_json(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json(path, data):
+    """Atomically write a JSON file in the config directory."""
+    directory = os.path.dirname(path)
+    created = not os.path.isdir(directory)
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".tmp-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    # Written by a root process (started through sudo): give the files to the desktop user,
+    # so the user's own processes can still change them.
+    if platform.system() == "Linux" and os.geteuid() == 0 and os.environ.get("SUDO_UID", "").isdigit():
+        uid = int(os.environ["SUDO_UID"])
+        gid = int(os.environ.get("SUDO_GID", uid)) if os.environ.get("SUDO_GID", "").isdigit() else uid
+        for target in ([directory] if created else []) + [path]:
+            try:
+                os.chown(target, uid, gid)
+            except OSError:
+                pass
 
 
 def load_settings():
@@ -116,7 +180,7 @@ def load_settings():
                     continue
                 if isinstance(value, list):
                     value = [v for v in value if isinstance(v, str)] or list(default)
-                if key == "screen_mode" and value not in SCREEN_MODES:
+                if (key == "screen_mode" and value not in SCREEN_MODES) or (key == "theme" and value not in THEMES):
                     continue
                 settings[key] = value
     except (OSError, ValueError):
@@ -125,22 +189,10 @@ def load_settings():
 
 
 def save_settings(settings):
-    """Atomically write the settings file (called by the settings window as the desktop user)."""
-    path = settings_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    """Atomically write the settings file."""
     data = {key: settings.get(key, default) for key, default in DEFAULT_SETTINGS.items()}
     data["monitors"] = list(dict.fromkeys(data["monitors"])) or [""]  # no duplicates, never empty
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".settings-", suffix=".json")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(data, f, indent=2)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    _write_json(settings_path(), data)
 
 
 class SettingsWatcher:

@@ -1,43 +1,86 @@
+"""Watches the state of the lock keys (Caps Lock, Num Lock, Scroll Lock).
+
+It only *reads* the current state; it never reads key presses and never touches
+the keyboard:
+
+- Linux: the keyboard LEDs in /sys/class/leds (readable by every user). The
+  desktop (X11 or Wayland) switches them whenever a lock key changes state.
+- Windows: the toggle bit of GetKeyState.
+
+poll() is called regularly and reports the keys whose state changed.
+"""
+import ctypes
+import glob
 import platform
+import time
 
-# Lock keys: keyboard-library key name, Linux evdev scan code, setting/LED name, Windows virtual-key code, UI code.
+# name: LED / setting name, code: Windows virtual-key code, ui: code used by the UI.
 LOCK_KEYS = (
-    {"event_name": "caps lock",   "scan_code": 58, "name": "capslock",   "code": 0x14, "ui": "CL"},
-    {"event_name": "num lock",    "scan_code": 69, "name": "numlock",    "code": 0x90, "ui": "NL"},
-    {"event_name": "scroll lock", "scan_code": 70, "name": "scrolllock", "code": 0x91, "ui": "SL"},
+    {"name": "capslock",   "code": 0x14, "ui": "CL"},
+    {"name": "numlock",    "code": 0x90, "ui": "NL"},
+    {"name": "scrolllock", "code": 0x91, "ui": "SL"},
 )
+# How often the list of keyboard LEDs is re-scanned (keyboards plugged in or removed).
+LED_RESCAN_SECONDS = 2.0
 
 
-class KeyboardEvent:
-    os_name = platform.system()
+def majority(values):
+    """True if at least half of the values are on; None if there are none."""
+    values = list(values)
+    return sum(values) * 2 >= len(values) if values else None
 
-    def _match(self, event):
-        name = (event.name or "").lower()
-        for key in LOCK_KEYS:
-            if name == key["event_name"]:
-                return key
-        # Key names come from the keymap and can differ between layouts/locales; on Linux the
-        # evdev scan codes of the lock keys are fixed, so use them as a fallback.
+
+def led_paths(name):
+    return glob.glob(f"/sys/class/leds/*::{name}/brightness")
+
+
+def read_leds(name, paths=None):
+    """{led path: on?} for every keyboard LED of this lock key (one per keyboard)."""
+    leds = {}
+    for path in led_paths(name) if paths is None else paths:
+        try:
+            with open(path) as f:
+                leds[path] = f.read().strip() not in ("", "0")
+        except OSError:
+            continue
+    return leds
+
+
+class LockStateWatcher:
+    def __init__(self):
+        self.os_name = platform.system()
+        self._paths = {}
+        self._scanned_at = None
+        self._sources = {key["name"]: self._read(key) for key in LOCK_KEYS}
+        # Current state of each key (None if it cannot be read on this system).
+        self.states = {name: majority(sources.values()) for name, sources in self._sources.items()}
+
+    def _read(self, key):
+        """{source: on?}: one entry per keyboard LED on Linux, the toggle bit on Windows."""
         if self.os_name == "Linux":
-            for key in LOCK_KEYS:
-                if event.scan_code == key["scan_code"]:
-                    return key
-        return None
+            if self._scanned_at is None or time.monotonic() - self._scanned_at > LED_RESCAN_SECONDS:
+                self._paths = {k["name"]: led_paths(k["name"]) for k in LOCK_KEYS}
+                self._scanned_at = time.monotonic()
+            return read_leds(key["name"], self._paths.get(key["name"]))
+        if self.os_name == "Windows":
+            # Low bit of GetKeyState = toggle state (the return value is a signed SHORT).
+            return {"GetKeyState": bool(ctypes.WinDLL("User32.dll").GetKeyState(key["code"]) & 1)}
+        return {}
 
-    def on_key_press(self, event, root=None):
-        key = self._match(event) if root is not None else None
-        if key is None:
-            return
-        # Known right away when the key is switched on; otherwise decided on release.
-        state = root.lockKeyPressed(key, self.os_name)
-        if state is not None:
-            root.showFrame(key["ui"], state)
-
-    def on_key_release(self, event, root=None):
-        key = self._match(event) if root is not None else None
-        if key is None:
-            return
-        # A lock key is switched off only when it is released (XKB), so decide here.
-        state = root.lockKeyReleased(key, self.os_name)
-        if state is not None:
-            root.showFrame(key["ui"], state)
+    def poll(self):
+        """[(ui code, new state)] for every lock key whose state changed since the last poll."""
+        changes = []
+        for key in LOCK_KEYS:
+            name = key["name"]
+            before, now = self._sources[name], self._read(key)
+            self._sources[name] = now
+            # Only sources that changed count: a keyboard whose LED is not driven (or that
+            # was just plugged in and is being synced) cannot outvote the ones that switched.
+            changed = [on for source, on in now.items() if source in before and before[source] != on]
+            if not changed:
+                continue
+            state = majority(changed)
+            if state != self.states[name]:
+                self.states[name] = state
+                changes.append((key["ui"], state))
+        return changes

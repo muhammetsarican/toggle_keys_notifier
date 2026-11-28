@@ -7,6 +7,8 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 ## Features
 
 - Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
+- **Only reads the key state**: it watches the keyboard lights (LEDs) and never reads your key presses or touches the keyboard, and it runs as your normal user
+- **Dark** and **light** theme, and **Start at login** on or off, in the menu
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
@@ -20,7 +22,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 ## Requirements
 
 - A Linux desktop running X11, or Wayland with XWayland
-- `sudo` and Python 3. The installer pulls in everything else (Python venv, Tk, `kbd`)
+- `sudo` and Python 3. The installer pulls in everything else (Python venv and Tk)
 - systemd, if you want the notifier to start automatically at login
 
 The installer supports these package managers: **apt** (Debian, Ubuntu, Mint, Pop!_OS), **dnf/yum** (Fedora, RHEL, Rocky, Alma), **pacman** (Arch, Manjaro, EndeavourOS) and **zypper** (openSUSE). On other distributions, install the packages yourself and run the script with `--skip-deps`.
@@ -61,11 +63,11 @@ cd toggle_keys_notifier
 
 The installer:
 
-1. Installs the system packages: Python 3, `venv`, `tkinter` and `kbd`.
+1. Installs the system packages: Python 3, `venv` and `tkinter`.
 2. Copies the app to `/opt/toggle_keys_notifier` (owned by root).
 3. Creates a virtual environment in `/opt/toggle_keys_notifier/venv` and installs the packages in [`requirements.txt`](requirements.txt).
 4. Creates the `toggle-keys-notifier` and `toggle-keys-notifier-menu` launchers (linked into `/usr/local/bin`) and adds a **Toggle Keys Notifier** entry to your app menu.
-5. Adds the sudo rule `/etc/sudoers.d/toggle_keys_notifier`. It lets your user run **only** the notifier as root without a password. Root is needed because the `keyboard` library reads `/dev/input` directly.
+5. Adds the sudo rule `/etc/sudoers.d/toggle_keys_notifier`. It lets your user run **only** the app's updater as root without a password, so automatic updates can install new versions into `/opt`. The notifier itself runs as your normal user.
 6. Installs, enables and starts the systemd **user** service `toggle_keys_notifier.service`, so the notifier starts at every login.
 
 ### Installer options
@@ -96,6 +98,14 @@ Right-clicking the app-menu entry also offers **About**. The menu has two tabs: 
 ## Settings
 
 Changes are saved immediately, and the running notifier picks them up without a restart.
+
+### General
+
+- **Theme:** **Dark** or **Light**. It changes both the popups (dark background with light icons, or light background with dark icons) and the menu.
+- **Start at login:** starts the notifier automatically when you log in.
+  - With the default install it turns the systemd user service on or off, the same as `systemctl --user enable` / `disable`. Updates and reinstalls keep your choice.
+  - If you installed with `--no-service`, it adds or removes an autostart entry in `~/.config/autostart` instead.
+  - It can't be changed when the app wasn't installed with `install.sh`.
 
 ### Show notification for
 
@@ -213,7 +223,7 @@ To reinstall from scratch, for example to change install options, run the instal
 ```bash
 systemctl --user status toggle_keys_notifier.service     # status
 systemctl --user restart toggle_keys_notifier.service    # restart
-systemctl --user disable --now toggle_keys_notifier.service  # stop and disable autostart
+systemctl --user disable --now toggle_keys_notifier.service  # stop and disable autostart (or use "Start at login" in the menu)
 journalctl --user -u toggle_keys_notifier.service -f      # logs
 ```
 
@@ -238,10 +248,10 @@ If you set the notifier up by hand with the steps in older versions of this READ
 ## Troubleshooting
 
 - **No notification appears.** Check the logs with `journalctl --user -u toggle_keys_notifier.service`. If you see `couldn't connect to display`, your session did not pass `DISPLAY` to systemd. Reinstall with `./install.sh --display :1`, using the value of `echo $DISPLAY` from your terminal.
-- **The popup shows the wrong state (on vs off).** The notifier reads the real state from the keyboard LEDs in `/sys/class/leds`, so it can't drift out of sync. Check that `ls /sys/class/leds | grep lock` lists your keyboard. Keys without an LED fall back to switching the last known state on each press.
-  - A lock key turns **on** when you press it, so the "on" popup appears straight away.
-  - It turns **off** only when you release it (standard X11/Wayland keyboard behaviour), so the "off" popup appears as you let go.
-- **`sudo: a password is required`.** Make sure `/etc/sudoers` includes `@includedir /etc/sudoers.d`. Then run the installer again.
+- **How the state is read.** The notifier doesn't read key presses. It watches the keyboard lights in `/sys/class/leds` (every 50 ms) and shows a popup when one changes, so the popup always shows the real state.
+  - A lock key turns **on** when you press it, but **off** only when you release it (standard X11/Wayland keyboard behaviour). The "off" popup therefore appears as you let go of the key.
+  - If no popup appears, check that `ls /sys/class/leds | grep lock` lists your keyboard. A key without such an entry can't be watched.
+- **Automatic updates fail with `sudo: a password is required`.** Make sure `/etc/sudoers` includes `@includedir /etc/sudoers.d`. Then run the installer again.
 
 ## License
 

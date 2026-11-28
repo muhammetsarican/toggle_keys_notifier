@@ -15,7 +15,7 @@ class MenuWindow(ctk.CTk):
 
     def __init__(self, tab="Settings"):
         super().__init__()
-        ctk.set_appearance_mode("dark")
+        ctk.set_appearance_mode(app_config.load_settings()["theme"])
 
         self.title(app_config.APP_NAME)
         self.resizable(False, False)

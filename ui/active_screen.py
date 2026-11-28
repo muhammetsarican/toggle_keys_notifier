@@ -7,7 +7,8 @@
 - Other Wayland desktops (e.g. GNOME): Wayland does not let apps see the pointer or the focused
   window, so the active screen cannot be detected (detect() returns None).
 
-The notifier runs as root, so the D-Bus query is run as the desktop user ($SUDO_UID).
+The notifier runs as the desktop user. (Notifiers from before 1.5.0 ran as root; then the
+D-Bus query is run as the desktop user, $SUDO_UID.)
 """
 import glob
 import os

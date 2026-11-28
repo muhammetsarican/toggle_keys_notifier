@@ -29,7 +29,7 @@ class AboutTab(ctk.CTkFrame):
             pass
         ctk.CTkLabel(self, text=app_config.APP_NAME, font=ctk.CTkFont(size=22, weight="bold")
                      ).grid(row=1, column=0)
-        ctk.CTkLabel(self, text=f"Version {app_config.get_version()}", text_color="gray70"
+        ctk.CTkLabel(self, text=f"Version {app_config.get_version()}", text_color=("gray35", "gray70")
                      ).grid(row=2, column=0, pady=(2, 10))
         ctk.CTkLabel(self, text="Shows a notification when Caps Lock, Num Lock or Scroll Lock\n"
                                 "is turned on or off.", justify="center"
@@ -45,7 +45,7 @@ class AboutTab(ctk.CTkFrame):
             ("License", f"{app_config.LICENSE} License", f"{app_config.REPO_URL}/blob/main/LICENSE"),
         )
         for row, (label, value, url) in enumerate(rows):
-            ctk.CTkLabel(info, text=label, text_color="gray70", anchor="e", width=90
+            ctk.CTkLabel(info, text=label, text_color=("gray35", "gray70"), anchor="e", width=90
                          ).grid(row=row, column=0, padx=(0, 14), pady=3, sticky="e")
             self._value_label(info, value, url).grid(row=row, column=1, pady=3, sticky="w")
 

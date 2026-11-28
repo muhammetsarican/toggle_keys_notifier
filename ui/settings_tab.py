@@ -1,12 +1,15 @@
 import copy
 import os
+import subprocess
 import tkinter
 
 import customtkinter as ctk
 from PIL import Image
 
 import app_config
+import autostart
 from ui import active_screen, position
+from ui.main import THEMES as POPUP_THEMES
 
 CANVAS_WIDTH = 640
 CANVAS_MIN_HEIGHT = 140
@@ -20,13 +23,17 @@ MODE_LABELS = {"selected": "Selected screens", "active": "Active screen"}
 # How often the detected active screen is refreshed while the Settings tab is open.
 ACTIVE_STATUS_MS = 1000
 
-COLOR_MONITOR = "#3a3a3a"
-COLOR_MONITOR_SELECTED = "#4a4a4a"
-COLOR_BORDER = "#5c5c5c"
 COLOR_ACCENT = "#1f6aa5"
-COLOR_CENTER_LINE = "#7a7a7a"
-COLOR_TEXT = "#c8c8c8"
-COLOR_WARNING = "#e0a050"
+COLOR_WARNING = ("#b06a00", "#e0a050")   # (light theme, dark theme)
+COLOR_DIM_TEXT = ("gray35", "gray70")
+THEME_LABELS = {"dark": "Dark", "light": "Light"}
+# Monitor map colours per theme (the canvas background matches the window background).
+PALETTES = {
+    "dark":  {"bg": "#242424", "monitor": "#3a3a3a", "selected": "#4a4a4a", "border": "#5c5c5c",
+              "center": "#7a7a7a", "text": "#c8c8c8"},
+    "light": {"bg": "#ebebeb", "monitor": "#d6d6d6", "selected": "#c9dcee", "border": "#a8a8a8",
+              "center": "#8a8a8a", "text": "#333333"},
+}
 
 
 class SettingsTab(ctk.CTkFrame):
@@ -49,6 +56,7 @@ class SettingsTab(ctk.CTkFrame):
         self._status_job = None
 
         self.grid_columnconfigure(0, weight=1)
+        self._build_general_section()
         self._build_key_section()
         self._build_position_section()
         self._refresh_monitors()
@@ -60,10 +68,32 @@ class SettingsTab(ctk.CTkFrame):
         ctk.CTkLabel(self, text=text, font=ctk.CTkFont(size=16, weight="bold"), anchor="w"
                      ).grid(row=row, column=0, padx=20, pady=(top, 6), sticky="ew")
 
-    def _build_key_section(self):
-        self._section_title("Show notification for", 0)
+    def _build_general_section(self):
+        self._section_title("General", 0)
         row = ctk.CTkFrame(self, fg_color="transparent")
         row.grid(row=1, column=0, padx=20, sticky="ew")
+        ctk.CTkLabel(row, text="Theme").grid(row=0, column=0, padx=(0, 10))
+        self.theme_button = ctk.CTkSegmentedButton(row, values=list(THEME_LABELS.values()),
+                                                   command=self._on_theme_changed)
+        self.theme_button.set(THEME_LABELS[self.settings["theme"]])
+        self.theme_button.grid(row=0, column=1, padx=(0, 32))
+
+        self.autostart_var = ctk.BooleanVar(value=False)
+        self.autostart_switch = ctk.CTkSwitch(row, text="Start at login", variable=self.autostart_var,
+                                              command=self._on_autostart_changed)
+        self.autostart_switch.grid(row=0, column=2, sticky="w")
+        self.autostart_note = ctk.CTkLabel(row, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT)
+        self.autostart_note.grid(row=0, column=3, padx=(12, 0), sticky="w")
+        if autostart.is_available():
+            self.autostart_var.set(autostart.is_enabled())
+        else:
+            self.autostart_switch.configure(state="disabled")
+            self.autostart_note.configure(text="(available when installed with install.sh)")
+
+    def _build_key_section(self):
+        self._section_title("Show notification for", 2)
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.grid(row=3, column=0, padx=20, sticky="ew")
         for column, (name, label) in enumerate(app_config.KEY_LABELS.items()):
             var = ctk.BooleanVar(value=self.settings[name])
             self.vars[name] = var
@@ -72,22 +102,22 @@ class SettingsTab(ctk.CTkFrame):
                           font=ctk.CTkFont(size=14)).grid(row=0, column=column, padx=(0, 24), pady=4, sticky="w")
 
     def _build_position_section(self):
-        self._section_title("Screens and position", 2)
+        self._section_title("Screens and position", 4)
 
         # Where to show the popup: the ticked screens, or only the active one
         mode = ctk.CTkFrame(self, fg_color="transparent")
-        mode.grid(row=3, column=0, padx=20, pady=(0, 8), sticky="ew")
+        mode.grid(row=5, column=0, padx=20, pady=(0, 8), sticky="ew")
         ctk.CTkLabel(mode, text="Show on").grid(row=0, column=0, padx=(0, 10))
         self.mode_button = ctk.CTkSegmentedButton(mode, values=list(MODE_LABELS.values()),
                                                   command=self._on_mode_changed)
         self.mode_button.grid(row=0, column=1)
-        self.active_status = ctk.CTkLabel(mode, text="", font=ctk.CTkFont(size=11), text_color="gray70",
+        self.active_status = ctk.CTkLabel(mode, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT,
                                           justify="left", anchor="w")
         self.active_status.grid(row=0, column=2, padx=(14, 0), sticky="w")
 
         # Screen selection: one checkbox per monitor (filled in by _refresh_monitors)
         top = ctk.CTkFrame(self, fg_color="transparent")
-        top.grid(row=4, column=0, padx=20, sticky="ew")
+        top.grid(row=6, column=0, padx=20, sticky="ew")
         top.grid_columnconfigure(0, weight=1)
         self.screens_frame = ctk.CTkFrame(top, fg_color="transparent")
         self.screens_frame.grid(row=0, column=0, sticky="w")
@@ -96,23 +126,23 @@ class SettingsTab(ctk.CTkFrame):
 
         # Monitor map with the draggable popups
         self.canvas_height = CANVAS_MIN_HEIGHT
-        self.canvas = ctk.CTkCanvas(self, width=CANVAS_WIDTH, height=self.canvas_height, bg="#242424",
+        self.canvas = ctk.CTkCanvas(self, width=CANVAS_WIDTH, height=self.canvas_height, bg=self._palette()["bg"],
                                     highlightthickness=0, cursor="fleur")
-        self.canvas.grid(row=6, column=0, padx=20, pady=(10, 4))
+        self.canvas.grid(row=8, column=0, padx=20, pady=(10, 4))
         self.canvas.bind("<ButtonPress-1>", self._on_drag_start)
         self.canvas.bind("<B1-Motion>", self._on_drag_move)
         self.canvas.bind("<ButtonRelease-1>", self._on_drag_end)
         ctk.CTkLabel(self, text="The same position is used on every screen the popup is shown on. Drag a blue\n"
                                 "box, or move it with the arrow keys (Shift = 10 px). Positions are measured\n"
                                 "from the centre of the screen (x → right, y → down).",
-                     font=ctk.CTkFont(size=11), text_color="gray70", justify="left"
-                     ).grid(row=7, column=0, padx=20, sticky="w")
+                     font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left"
+                     ).grid(row=9, column=0, padx=20, sticky="w")
         for key, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)):
             self.winfo_toplevel().bind(f"<KeyPress-{key}>", lambda e, dx=dx, dy=dy: self._on_nudge(e, dx, dy))
 
         # Locks, exact values and readout
         controls = ctk.CTkFrame(self, fg_color="transparent")
-        controls.grid(row=8, column=0, padx=20, pady=(10, 0), sticky="ew")
+        controls.grid(row=10, column=0, padx=20, pady=(10, 0), sticky="ew")
         self.lock_x_var = ctk.BooleanVar(value=self.settings["lock_x"])
         self.lock_y_var = ctk.BooleanVar(value=self.settings["lock_y"])
         ctk.CTkSwitch(controls, text="Lock X to centre", variable=self.lock_x_var,
@@ -121,7 +151,7 @@ class SettingsTab(ctk.CTkFrame):
                       command=self._on_lock_changed).grid(row=0, column=1, sticky="w")
 
         values = ctk.CTkFrame(self, fg_color="transparent")
-        values.grid(row=9, column=0, padx=20, pady=(10, 0), sticky="ew")
+        values.grid(row=11, column=0, padx=20, pady=(10, 0), sticky="ew")
         self.entries = {}
         for column, axis in enumerate(("x", "y")):
             ctk.CTkLabel(values, text=axis.upper()).grid(row=0, column=column * 2, padx=(0 if axis == "x" else 16, 6))
@@ -134,9 +164,9 @@ class SettingsTab(ctk.CTkFrame):
         self.readout.grid(row=0, column=4, padx=(20, 0))
 
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=10, column=0, padx=20, pady=(16, 20), sticky="ew")
+        buttons.grid(row=12, column=0, padx=20, pady=(16, 20), sticky="ew")
         buttons.grid_columnconfigure(0, weight=1)
-        ctk.CTkButton(buttons, text="Reset", width=90, fg_color="gray30", hover_color="gray40",
+        ctk.CTkButton(buttons, text="Reset", width=90, fg_color=("gray60", "gray30"), hover_color=("gray50", "gray40"),
                       command=self._on_reset).grid(row=0, column=1, padx=(0, 10))
         ctk.CTkButton(buttons, text="Test", width=90, command=self._on_test).grid(row=0, column=2)
 
@@ -151,6 +181,9 @@ class SettingsTab(ctk.CTkFrame):
             app_config.save_settings(self.settings)
         except OSError as e:
             app_config.log("could not save settings:", e)
+
+    def _palette(self):
+        return PALETTES.get(self.settings.get("theme"), PALETTES["dark"])
 
     def _popup_size(self):
         scaling = ctk.ScalingTracker.get_window_scaling(self.winfo_toplevel())
@@ -261,9 +294,11 @@ class SettingsTab(ctk.CTkFrame):
 
     def _redraw(self):
         c = self.canvas
+        pal = self._palette()
+        c.configure(bg=pal["bg"])
         c.delete("all")
         if not self.monitors:
-            c.create_text(CANVAS_WIDTH / 2, self.canvas_height / 2, text="No screens detected", fill=COLOR_TEXT)
+            c.create_text(CANVAS_WIDTH / 2, self.canvas_height / 2, text="No screens detected", fill=pal["text"])
             return
         selected = self._selected()
         for m in self.monitors:
@@ -271,15 +306,15 @@ class SettingsTab(ctk.CTkFrame):
             x1, y1 = self._to_canvas(m.x + m.width, m.y + m.height)
             is_selected = any(m is s for s in selected)
             c.create_rectangle(x0 + 1, y0 + 1, x1 - 1, y1 - 1,
-                               fill=COLOR_MONITOR_SELECTED if is_selected else COLOR_MONITOR,
-                               outline=COLOR_ACCENT if is_selected else COLOR_BORDER, width=2 if is_selected else 1)
-            c.create_text((x0 + x1) / 2, y0 + 12, fill=COLOR_TEXT, font=("TkDefaultFont", 9),
+                               fill=pal["selected"] if is_selected else pal["monitor"],
+                               outline=COLOR_ACCENT if is_selected else pal["border"], width=2 if is_selected else 1)
+            c.create_text((x0 + x1) / 2, y0 + 12, fill=pal["text"], font=("TkDefaultFont", 9),
                           text=m.name + ("  ★" if getattr(m, "is_primary", False) else ""))
             if not is_selected:
                 continue
             cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-            c.create_line(cx, y0 + 22, cx, y1 - 4, fill=COLOR_CENTER_LINE, dash=(3, 3))
-            c.create_line(x0 + 4, cy, x1 - 4, cy, fill=COLOR_CENTER_LINE, dash=(3, 3))
+            c.create_line(cx, y0 + 22, cx, y1 - 4, fill=pal["center"], dash=(3, 3))
+            c.create_line(x0 + 4, cy, x1 - 4, cy, fill=pal["center"], dash=(3, 3))
 
             # The popup box on this monitor
             left, top, w, h = self._box(m)
@@ -319,7 +354,7 @@ class SettingsTab(ctk.CTkFrame):
     def _show_hint(self, text):
         if text:
             self.screens_hint.configure(text=text)
-            self.screens_hint.grid(row=5, column=0, padx=20, sticky="w")
+            self.screens_hint.grid(row=7, column=0, padx=20, sticky="w")
             self.after(3000, lambda: self.screens_hint.grid_remove())
         else:
             self.screens_hint.grid_remove()
@@ -338,12 +373,27 @@ class SettingsTab(ctk.CTkFrame):
         if self.winfo_ismapped() or not schedule:
             name, method = active_screen.detect(self.monitors, self)
             if name:
-                self.active_status.configure(text=f"Now: {name}  (detected via {method})", text_color="gray70")
+                self.active_status.configure(text=f"Now: {name}  (detected via {method})", text_color=COLOR_DIM_TEXT)
             else:
                 self.active_status.configure(
                     text="Your desktop doesn't tell apps which screen is active,\n"
                          "so the popup is shown on the primary screen.", text_color=COLOR_WARNING)
         self._status_job = self.after(ACTIVE_STATUS_MS, lambda: self._update_active_status(schedule=True))
+
+    def _on_theme_changed(self, label):
+        theme = next(key for key, text in THEME_LABELS.items() if text == label)
+        self._update_settings(theme=theme)
+        ctk.set_appearance_mode(theme)  # the whole menu window; the notifier follows the setting
+        self._redraw()
+
+    def _on_autostart_changed(self):
+        wanted = bool(self.autostart_var.get())
+        try:
+            autostart.set_enabled(wanted)
+            self.autostart_note.configure(text="")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+            self.autostart_var.set(not wanted)
+            self.autostart_note.configure(text=f"Could not change it: {e}")
 
     def _on_mode_changed(self, label):
         mode = next(key for key, text in MODE_LABELS.items() if text == label)
@@ -459,13 +509,14 @@ class SettingsTab(ctk.CTkFrame):
     def _on_test(self):
         """Show a sample popup at the chosen position on every screen it would appear on now."""
         self._close_preview()
-        icon = os.path.join(app_config.APP_DIR, "icons", "final", "light", "open", "caps-lock-finally.png")
+        colours = POPUP_THEMES.get(self.settings.get("theme"), POPUP_THEMES["dark"])
+        icon = os.path.join(app_config.APP_DIR, "icons", "final", colours["iconPath"], "open", "caps-lock-finally.png")
         active = active_screen.detect(self.monitors, self)[0] if self._active_mode() else None
         for left, top in position.popup_origins(self.settings, self.monitors, self._popup_size(), active):
             preview = ctk.CTkToplevel(self)
             preview.overrideredirect(True)
             preview.geometry(f"{position.POPUP_WIDTH}x{position.POPUP_HEIGHT}+{left}+{top}")
-            preview.configure(fg_color="#242424")
+            preview.configure(fg_color=colours["bg"])
             try:
                 image = ctk.CTkImage(dark_image=Image.open(icon), size=(100, 100))
                 ctk.CTkLabel(preview, text="", image=image).pack(expand=True, fill="both", padx=5, pady=5)

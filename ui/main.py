@@ -1,86 +1,100 @@
-import customtkinter as ctk, ctypes
+import customtkinter as ctk
 import tkinter
 from PIL import Image
-import glob
-import queue
 import os
-import time
 import app_config
 from ui import active_screen, position
 
-# How long to wait for a lock key's state to change after it is pressed / released.
-PRESS_TOGGLE_TIMEOUT = 0.05
-RELEASE_TOGGLE_TIMEOUT = 0.15
-# How often the remembered lock states are re-synced with the system (e.g. changed by another app).
-LOCK_SYNC_MS = 1000
-# A key press without a release after this long is forgotten (its release event was missed).
-PENDING_EXPIRY = 10.0
+# How often the lock key state is checked (a few small file reads).
+LOCK_POLL_MS = 50
 POPUP_DURATION_MS = 3000
 UPDATED_POPUP_DURATION_MS = 6000
 
+DARK_HEX = "#242424"
+LIGHT_HEX = "#EBEBEB"
+# Popup colours per theme. Light icons on the dark background and dark icons on the light one.
+THEMES = {
+    "dark":  {"iconPath": "light", "text": LIGHT_HEX, "bg": DARK_HEX},
+    "light": {"iconPath": "dark",  "text": DARK_HEX,  "bg": LIGHT_HEX},
+}
+
+
 class uiCreate(ctk.CTk):
-    # __init__ method create an ui and at first it shows developer info
-    keysFirstState={
-        "capslock":False,
-        "numlock":False,
-        "scrolllock":False
-    }
+    """The notifier: shows a popup on the chosen screen(s) when a lock key changes state."""
 
-    dark_hex="#242424"
-    light_hex="#EBEBEB"
-
-    themePreference="dark"
+    themePreference = "dark"
 
     def theme(self):
-        if self.themePreference =="dark":
-            return {
-                "iconPath":"light",
-                "text":self.light_hex,
-                "bg":self.dark_hex
-            }
-        else:
-            return {
-                "iconPath":"dark",
-                "text":self.dark_hex,
-                "bg":self.light_hex
-            }
+        return THEMES[self._themeName]
 
     def __init__(self):
         super().__init__()
-        # Per-key notification toggles from the settings window, reloaded when the file changes.
+        # Settings from the menu window, reloaded when the file changes.
         self.settings_watcher = app_config.SettingsWatcher()
         # Set by the OTA updater while files are being replaced.
         self.updating = False
-        # showFrame is called from the keyboard thread; Tk may only be used from the main thread,
-        # so requests are queued here and handled by _processEvents on the main thread.
-        self._events = queue.Queue()
         self._hideJob = None
         self._imageCache = {}
+        self._lockWatcher = None
         # One popup window per selected screen; this window is the first, more are added as needed.
         self._windows = [self]
         self._keyLabels = {}
-        # Lock keys being pressed: {name: (state snapshot, state shown on press or None, time)}.
-        self._pendingLocks = {}
 
-        # Instance copy, so the class-level defaults are not shared/mutated. The last known state
-        # of each lock key (kept in sync with the system by _syncLockStates).
-        self.keysFirstState = dict(self.keysFirstState)
-        for key in self.keysFirstState.keys():
-            self.keysFirstState[key] = bool(self.readLedState(key))
-
+        self._themeName = self._settingsTheme()
         # Global mode, so the extra popup windows (CTkToplevel) get the same colours.
-        ctk.set_appearance_mode(self.themePreference)
+        ctk.set_appearance_mode(self._themeName)
         self.title("Toggle Keys Notifier")
         self._preparePopupWindow(self)
 
-        updatedFrom = app_config.pop_updated_from()
+        updatedFrom = app_config.updated_from_version()
         if updatedFrom:
             # First start after an update: say so instead of showing the developer info.
             self._display(("updated", updatedFrom), UPDATED_POPUP_DURATION_MS)
         else:
             self._display(("splash",), POPUP_DURATION_MS)
-        self.after(50, self._processEvents)
-        self.after(LOCK_SYNC_MS, self._syncLockStates)
+
+    # ------------------------------------------------------------------ #
+    # Lock key state
+    # ------------------------------------------------------------------ #
+    def watchLockStates(self, watcher):
+        """Check the lock key state regularly (only reads it, see backend/main.py)."""
+        self._lockWatcher = watcher
+        self.after(LOCK_POLL_MS, self._pollLockStates)
+
+    def _pollLockStates(self):
+        try:
+            for key, state in self._lockWatcher.poll():
+                self.showFrame(key, state)
+        except Exception as e:
+            app_config.log("could not read the lock key state:", e)
+        self.after(LOCK_POLL_MS, self._pollLockStates)
+
+    def showFrame(self, key=None, state=None):
+        """Show the popup for a key (Tk main thread)."""
+        if self.updating or not self.settings_watcher.is_key_enabled(key):
+            return
+        try:
+            self._display(("key", key, state), POPUP_DURATION_MS)
+        except Exception as e:
+            app_config.log("could not show notification:", e)
+
+    # ------------------------------------------------------------------ #
+    # Theme
+    # ------------------------------------------------------------------ #
+    def _settingsTheme(self):
+        name = self.settings_watcher.get().get("theme", self.themePreference)
+        return name if name in THEMES else self.themePreference
+
+    def _applyTheme(self):
+        """Switch the popups to the theme chosen in the settings, if it changed."""
+        name = self._settingsTheme()
+        if name == self._themeName:
+            return
+        self._themeName = name
+        ctk.set_appearance_mode(name)
+        for window in self._windows:
+            window.configure(fg_color=self.theme()["bg"])
+            self._clear(window)  # rebuilt with the new colours and icons
 
     # ------------------------------------------------------------------ #
     # Popup windows
@@ -115,6 +129,7 @@ class uiCreate(ctk.CTk):
 
         content: ("splash",), ("updated", previous_version) or ("key", key_code, state).
         """
+        self._applyTheme()
         origins = self._popupOrigins() or [None]
         while len(self._windows) < len(origins):
             self._windows.append(self._newPopupWindow())
@@ -194,30 +209,12 @@ class uiCreate(ctk.CTk):
         ctk.CTkLabel(window, text=f"{previousVersion} → {app_config.get_version()}", font=("Consolas", 11),
                      bg_color=bg, text_color=text).grid(row=2, column=0, pady=(0, 8))
 
-    def showFrame(self, key=None, state=None):
-        """Show the popup for a key. Safe to call from any thread."""
-        if self.updating or not self.settings_watcher.is_key_enabled(key):
-            return
-        self._events.put((key, state))
-
-    def _processEvents(self):
-        try:
-            while True:
-                key, state = self._events.get_nowait()
-                self._display(("key", key, state), POPUP_DURATION_MS)
-        except queue.Empty:
-            pass
-        except Exception as e:
-            app_config.log("could not show notification:", e)
-        self.after(50, self._processEvents)
-
     # Image generator uses for getting image from storage
     def imageGenerator(self, key, size, state):
         cacheKey = (self.theme()["iconPath"], key, size, state)
         if cacheKey in self._imageCache:
             return self._imageCache[cacheKey]
-        SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-        path = os.path.join(SCRIPT_DIR,"../", "icons", "final",self.theme()["iconPath"],"")
+        path = os.path.join(app_config.APP_DIR, "icons", "final", self.theme()["iconPath"], "")
         if state is not None:
             if state:
                 path+="open/"
@@ -237,115 +234,3 @@ class uiCreate(ctk.CTk):
         )
         self._imageCache[cacheKey] = image
         return image
-
-    # ------------------------------------------------------------------ #
-    # Lock key state
-    #
-    # The state is read from the system (keyboard LEDs on Linux, the toggle
-    # bit on Windows) instead of being remembered and flipped: flipping drifts
-    # (missed presses, auto-repeat, duplicate devices).
-    #
-    # Timing matters: with XKB (X11 and Wayland) a lock key is switched ON when
-    # it is pressed, but switched OFF only when it is released. So the state is
-    # decided on press if it changes right away, otherwise on release.
-    # ------------------------------------------------------------------ #
-    @staticmethod
-    def readLeds(key_name):
-        """{led path: on?} for every keyboard LED of this lock key."""
-        leds = {}
-        for path in glob.glob(f"/sys/class/leds/*::{key_name}/brightness"):
-            try:
-                with open(path) as f:
-                    leds[path] = f.read().strip() not in ("", "0")
-            except OSError:
-                continue
-        return leds
-
-    @staticmethod
-    def _majority(values):
-        values = list(values)
-        return sum(values) * 2 >= len(values) if values else None
-
-    @classmethod
-    def readLedState(cls, key_name):
-        """Lock state from the keyboard LEDs (majority of devices), or None if there is no LED."""
-        return cls._majority(cls.readLeds(key_name).values())
-
-    def _readLockState(self, keyState, osName):
-        """{source: on?}: one entry per keyboard LED on Linux, the toggle bit on Windows."""
-        if osName == "Linux":
-            return self.readLeds(keyState["name"])
-        if osName == "Windows":
-            # Low bit of GetKeyState = toggle state (the return value is a signed SHORT).
-            return {"GetKeyState": bool(ctypes.WinDLL("User32.dll").GetKeyState(keyState["code"]) & 1)}
-        return {}
-
-    def _waitForToggle(self, keyState, osName, before, timeout):
-        """The new state if the lock state changes from `before` within `timeout`, else None.
-        Only sources that changed are counted, so a device whose LED is not driven (or lags
-        behind) cannot outvote the ones that actually toggled."""
-        deadline = time.monotonic() + timeout
-        while True:
-            now = self._readLockState(keyState, osName)
-            changed = [on for source, on in now.items() if source in before and before[source] != on]
-            if changed:
-                return self._majority(changed)
-            if time.monotonic() >= deadline:
-                return None
-            time.sleep(0.005)
-
-    def lockKeyPressed(self, keyState, osName):
-        """Lock key pressed. Returns the new state if it is already known (key switched on),
-        or None: then lockKeyReleased decides once the key is released (key switched off)."""
-        name = keyState["name"]
-        before = self._readLockState(keyState, osName)
-        if not before:
-            # The state cannot be read (no LED for this key): fall back to flipping it.
-            self._pendingLocks.pop(name, None)
-            self.keysFirstState[name] = not self.keysFirstState[name]
-            return self.keysFirstState[name]
-        current = self._majority(before.values())
-        if current != self.keysFirstState[name]:
-            # The system switched it before this event arrived: that is the new state.
-            state = current
-        else:
-            state = self._waitForToggle(keyState, osName, before, PRESS_TOGGLE_TIMEOUT)
-        if state is None:
-            # Not switched yet: it is being switched off, which happens on release.
-            self._pendingLocks[name] = (before, None, time.monotonic())
-            return None
-        self.keysFirstState[name] = state
-        # Checked again on release, in case it still changes (then the shown state was wrong).
-        self._pendingLocks[name] = (self._readLockState(keyState, osName), state, time.monotonic())
-        return state
-
-    def lockKeyReleased(self, keyState, osName):
-        """Lock key released. Returns the new state if it was not shown yet (decided on release,
-        or different from what was shown on press), else None."""
-        name = keyState["name"]
-        pending = self._pendingLocks.pop(name, None)
-        if pending is None:
-            return None
-        snapshot, shown, _pressed_at = pending
-        state = self._waitForToggle(keyState, osName, snapshot, RELEASE_TOGGLE_TIMEOUT)
-        if state is None:
-            if shown is not None:
-                return None  # nothing changed since the press: the shown state is right
-            # Nothing changed since the press: it had already changed before the press was
-            # seen, so the current state is the new one.
-            state = self._majority(self._readLockState(keyState, osName).values())
-        self.keysFirstState[name] = state
-        return state if state != shown else None
-
-    def _syncLockStates(self):
-        """Keep the remembered states in line with the system (Tk main thread, once a second)."""
-        now = time.monotonic()
-        for name in list(self.keysFirstState):
-            pending = self._pendingLocks.get(name)
-            if pending is not None and now - pending[2] < PENDING_EXPIRY:
-                continue  # key is being pressed: lockKeyReleased will update it
-            self._pendingLocks.pop(name, None)  # release event was missed
-            led = self.readLedState(name)
-            if led is not None:
-                self.keysFirstState[name] = led
-        self.after(LOCK_SYNC_MS, self._syncLockStates)

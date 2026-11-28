@@ -154,6 +154,22 @@ def restart_in_place():
     os.execv(sys.executable, [sys.executable, main_py])
 
 
+def install_update(conf):
+    """Install the latest version. The notifier runs as the desktop user, so this goes through
+    the password-less sudo rule install.sh adds for exactly `<venv python> updater.py --auto`.
+    (Notifiers from before 1.5.0 ran as root and install it directly.)"""
+    if os.geteuid() == 0:
+        perform_update(conf)
+        return
+    prefix = conf["PREFIX"].rstrip("/")
+    cmd = ["sudo", "-n", f"{prefix}/venv/bin/python", f"{prefix}/updater.py", "--auto"]
+    result = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            timeout=INSTALL_TIMEOUT + 60)
+    if result.returncode != 0:
+        output = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(output[-500:] or f"updater exited with {result.returncode}")
+
+
 def _update_loop(app, conf, watcher):
     time.sleep(FIRST_CHECK_DELAY)
     while True:
@@ -163,7 +179,7 @@ def _update_loop(app, conf, watcher):
                 if latest:
                     app_config.log(f"updating {app_config.get_version()} -> {latest}...")
                     app.updating = True
-                    perform_update(conf)
+                    install_update(conf)
                     app_config.log(f"updated to {latest}, restarting")
                     restart_in_place()
             except Exception as e:  # network errors, failed installs, ...
@@ -173,8 +189,8 @@ def _update_loop(app, conf, watcher):
 
 
 def start_background_updates(app):
-    """Start the OTA thread; only for root Linux installs made by install.sh."""
-    if platform.system() != "Linux" or os.geteuid() != 0:
+    """Start the OTA thread; only for Linux installs made by install.sh."""
+    if platform.system() != "Linux":
         return
     conf = read_install_conf()
     if conf is None:
@@ -185,6 +201,7 @@ def start_background_updates(app):
 
 def main(argv):
     """`updater.py --check` prints the versions; without it (as root) installs a newer version.
+    `--auto` is used by the notifier's automatic updates (through sudo).
 
     Prefer `install.sh --update`, which also restarts the notifier afterwards.
     """
@@ -205,7 +222,7 @@ def main(argv):
         perform_update(conf)
     except Exception as e:
         return f"update failed: {e}"
-    if "--from-installer" not in argv:
+    if "--from-installer" not in argv and "--auto" not in argv:
         print("Updated. Restart the notifier: systemctl --user restart toggle_keys_notifier.service")
     return None
 
