@@ -8,6 +8,7 @@ from PIL import Image
 
 import app_config
 import autostart
+import sound
 from ui import active_screen, position
 from ui.main import THEMES as POPUP_THEMES
 
@@ -76,19 +77,34 @@ class SettingsTab(ctk.CTkFrame):
         self.theme_button = ctk.CTkSegmentedButton(row, values=list(THEME_LABELS.values()),
                                                    command=self._on_theme_changed)
         self.theme_button.set(THEME_LABELS[self.settings["theme"]])
-        self.theme_button.grid(row=0, column=1, padx=(0, 32))
+        self.theme_button.grid(row=0, column=1, padx=(0, 28))
 
         self.autostart_var = ctk.BooleanVar(value=False)
         self.autostart_switch = ctk.CTkSwitch(row, text="Start at login", variable=self.autostart_var,
                                               command=self._on_autostart_changed)
-        self.autostart_switch.grid(row=0, column=2, sticky="w")
-        self.autostart_note = ctk.CTkLabel(row, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT)
-        self.autostart_note.grid(row=0, column=3, padx=(12, 0), sticky="w")
+        self.autostart_switch.grid(row=0, column=2, padx=(0, 20), sticky="w")
+
+        self.sound_var = ctk.BooleanVar(value=self.settings["play_sound"])
+        self.sound_switch = ctk.CTkSwitch(row, text="Play sound", variable=self.sound_var,
+                                          command=self._on_sound_changed)
+        self.sound_switch.grid(row=0, column=3, sticky="w")
+        self.sound_button = ctk.CTkButton(row, text="▶", width=28, command=self._on_sound_preview)
+        self.sound_button.grid(row=0, column=4, padx=(6, 0))
+
+        # Notes (why an option is unavailable / errors), under the options.
+        self.general_note = ctk.CTkLabel(row, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT,
+                                         justify="left", anchor="w")
+        notes = []
         if autostart.is_available():
             self.autostart_var.set(autostart.is_enabled())
         else:
             self.autostart_switch.configure(state="disabled")
-            self.autostart_note.configure(text="(available when installed with install.sh)")
+            notes.append("Start at login: available when installed with install.sh.")
+        if not sound.is_available():
+            self.sound_switch.configure(state="disabled")
+            self.sound_button.configure(state="disabled")
+            notes.append("Play sound: no audio player found (pw-play, paplay or aplay).")
+        self._set_general_note("\n".join(notes))
 
     def _build_key_section(self):
         self._section_title("Show notification for", 2)
@@ -386,14 +402,32 @@ class SettingsTab(ctk.CTkFrame):
         ctk.set_appearance_mode(theme)  # the whole menu window; the notifier follows the setting
         self._redraw()
 
+    def _set_general_note(self, text):
+        if text:
+            self.general_note.configure(text=text)
+            self.general_note.grid(row=1, column=0, columnspan=5, pady=(6, 0), sticky="w")
+        else:
+            self.general_note.grid_remove()
+
     def _on_autostart_changed(self):
         wanted = bool(self.autostart_var.get())
         try:
             autostart.set_enabled(wanted)
-            self.autostart_note.configure(text="")
+            self._set_general_note("")
         except (OSError, RuntimeError, subprocess.SubprocessError) as e:
             self.autostart_var.set(not wanted)
-            self.autostart_note.configure(text=f"Could not change it: {e}")
+            self._set_general_note(f"Could not change Start at login: {e}")
+
+    def _on_sound_changed(self):
+        enabled = bool(self.sound_var.get())
+        self._update_settings(play_sound=enabled)
+        if enabled:
+            sound.play(True)  # let the user hear what it sounds like
+
+    def _on_sound_preview(self):
+        """Play the "on" sound, then the "off" sound."""
+        sound.play(True)
+        self.after(450, lambda: sound.play(False))
 
     def _on_mode_changed(self, label):
         mode = next(key for key, text in MODE_LABELS.items() if text == label)

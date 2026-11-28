@@ -43,6 +43,8 @@ DEFAULT_SETTINGS = {
     "scrolllock": True,
     # Colours of the popup and the menu: "dark" or "light".
     "theme": "dark",
+    # Play a short sound (sounds/on.wav or off.wav) when a lock key changes state.
+    "play_sound": False,
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,
     # Popup placement (see ui/position.py): monitors to show it on, "" = primary monitor.

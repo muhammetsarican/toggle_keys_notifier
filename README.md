@@ -8,7 +8,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 
 - Shows a popup when **Caps Lock**, **Num Lock** or **Scroll Lock** is turned on or off
 - **Only reads the key state**: it watches the keyboard lights (LEDs) and never reads your key presses or touches the keyboard, and it runs as your normal user
-- **Dark** and **light** theme, and **Start at login** on or off, in the menu
+- **Dark** and **light** theme, **Start at login** and an optional **sound** when a key is turned on or off, in the menu
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
@@ -106,6 +106,10 @@ Changes are saved immediately, and the running notifier picks them up without a 
   - With the default install it turns the systemd user service on or off, the same as `systemctl --user enable` / `disable`. Updates and reinstalls keep your choice.
   - If you installed with `--no-service`, it adds or removes an autostart entry in `~/.config/autostart` instead.
   - It can't be changed when the app wasn't installed with `install.sh`.
+- **Play sound:** plays a short sound whenever a popup is shown: a rising "blip" when a key is turned on, a falling one when it's turned off. **▶** plays both so you can hear them.
+  - It uses the first audio player it finds: `pw-play` (PipeWire), `paplay` (PulseAudio) or `aplay` (ALSA).
+  - It's off by default, and only plays for keys whose popup is switched on.
+  - The sounds (`sounds/on.wav`, `sounds/off.wav`) were made for this project and are covered by its MIT license.
 
 ### Show notification for
 

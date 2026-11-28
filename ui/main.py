@@ -3,6 +3,7 @@ import tkinter
 from PIL import Image
 import os
 import app_config
+import sound
 from ui import active_screen, position
 
 # How often the lock key state is checked (a few small file reads).
@@ -77,6 +78,8 @@ class uiCreate(ctk.CTk):
             self._display(("key", key, state), POPUP_DURATION_MS)
         except Exception as e:
             app_config.log("could not show notification:", e)
+        if self.settings_watcher.get().get("play_sound"):
+            sound.play(bool(state))
 
     # ------------------------------------------------------------------ #
     # Theme
