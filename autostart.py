@@ -22,7 +22,7 @@ SERVICE = "toggle_keys_notifier.service"
 LAUNCHER_NAME = "toggle-keys-notifier"
 AUTOSTART_NAME = "toggle-keys-notifier.desktop"
 # Windows
-WINDOWS_NOTIFIER_EXE = "Toggle Keys Notifier.exe"   # name used by build_windows.ps1
+WINDOWS_NOTIFIER_EXE = app_config.WINDOWS_NOTIFIER_EXE
 WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 WINDOWS_RUN_VALUE = "Toggle Keys Notifier"
 

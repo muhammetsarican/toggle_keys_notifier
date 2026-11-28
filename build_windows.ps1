@@ -46,7 +46,9 @@ $common = @(
     "--add-data", "VERSION;.",
     "--collect-data", "customtkinter",
     # Loaded by Pillow behind the scenes to show images in Tk; PyInstaller does not find it itself.
-    "--hidden-import", "PIL._tkinter_finder"
+    "--hidden-import", "PIL._tkinter_finder",
+    # pystray picks its Windows backend at runtime; PyInstaller does not find it itself.
+    "--hidden-import", "pystray._win32"
 )
 Invoke-Checked $py (@("-m", "PyInstaller") + $common + @("--name", "Toggle Keys Notifier", "main.py"))
 Invoke-Checked $py (@("-m", "PyInstaller") + $common + @("--name", "Toggle Keys Notifier Menu", "menu.py"))
@@ -63,7 +65,7 @@ if (Test-Path "$basePrefix\LICENSE.txt") {
     Copy-Item "$basePrefix\LICENSE.txt" "$licenses\python-LICENSE.txt"
 }
 $sitePackages = (& $py -c "import sysconfig; print(sysconfig.get_paths()['purelib'])").Trim()
-foreach ($package in @("customtkinter", "pillow", "screeninfo", "darkdetect", "packaging", "pyinstaller")) {
+foreach ($package in @("customtkinter", "pillow", "screeninfo", "darkdetect", "packaging", "pystray", "six", "pyinstaller")) {
     $distInfo = Get-ChildItem $sitePackages -Directory -Filter "*.dist-info" |
         Where-Object { $_.Name -like "$package-*" } | Select-Object -First 1
     if ($null -eq $distInfo) { Write-Warning "No metadata found for $package"; continue }

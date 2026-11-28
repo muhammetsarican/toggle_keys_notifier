@@ -28,8 +28,19 @@ The font itself is not included, only an image made with it.
 | screeninfo | MIT | <https://github.com/rr-/screeninfo> |
 | darkdetect (used by CustomTkinter) | BSD-3-Clause | <https://github.com/albertosottile/darkdetect> |
 | packaging (used by CustomTkinter) | Apache-2.0 OR BSD-2-Clause | <https://github.com/pypa/packaging> |
+| pystray (tray icon) | LGPL-3.0 | <https://github.com/moses-palmer/pystray> |
+| six (used by pystray) | MIT | <https://github.com/benjaminp/six> |
+| python-xlib (used by pystray, Linux only) | LGPL-2.1-or-later | <https://github.com/python-xlib/python-xlib> |
 
-The app also uses Python and Tk from your Linux distribution.
+The app also uses Python, Tk, PyGObject and the AyatanaAppIndicator library (for the tray
+icon) from your Linux distribution.
+
+### About the LGPL-licensed pystray
+
+pystray is used unmodified as a separate library; Toggle Keys Notifier itself stays under the
+MIT License. On Linux it is installed as a normal Python package that you can replace. The
+Windows programs bundle it: you can build them yourself with any pystray version (including a
+modified one) using [`build_windows.ps1`](build_windows.ps1) and this project's source code.
 
 ## Bundled into the Windows .exe files
 

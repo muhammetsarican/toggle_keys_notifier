@@ -228,8 +228,27 @@ install_system_deps() {
     fi
 }
 
+# Optional: tray icon support (AppIndicator). Not fatal if a package is missing.
+install_tray_deps() {
+    info "Installing tray icon support (AppIndicator)..."
+    if command -v apt-get >/dev/null; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y python3-gi gir1.2-ayatanaappindicator3-0.1
+    elif command -v dnf >/dev/null; then
+        dnf install -y python3-gobject libayatana-appindicator-gtk3
+    elif command -v yum >/dev/null; then
+        yum install -y python3-gobject libayatana-appindicator-gtk3
+    elif command -v pacman >/dev/null; then
+        pacman -S --needed --noconfirm python-gobject libayatana-appindicator
+    elif command -v zypper >/dev/null; then
+        zypper --non-interactive install python3-gobject typelib-1_0-AyatanaAppIndicator3-0_1
+    else
+        return 1
+    fi
+}
+
 if [[ $SKIP_DEPS -eq 0 ]]; then
     install_system_deps
+    install_tray_deps || warn "Could not install tray icon support; the app works without the tray icon."
 else
     info "Skipping system package installation (--skip-deps)."
 fi
@@ -279,7 +298,8 @@ EOF
 # --------------------------------------------------------------------------- #
 info "Creating Python virtual environment in $VENV_DIR..."
 rm -rf "$VENV_DIR"
-python3 -m venv "$VENV_DIR"
+# --system-site-packages: lets the tray icon use the distro's GObject / AppIndicator bindings.
+python3 -m venv --system-site-packages "$VENV_DIR"
 "$VENV_PY" -m pip install --disable-pip-version-check --quiet --upgrade pip
 "$VENV_PY" -m pip install --disable-pip-version-check --quiet -r "${PREFIX}/requirements.txt"
 

@@ -10,6 +10,7 @@ from PIL import Image
 import app_config
 import autostart
 import sound
+from ui import tray
 from ui import active_screen, position
 from ui.main import THEMES as POPUP_THEMES
 
@@ -90,7 +91,12 @@ class SettingsTab(ctk.CTkFrame):
                                           command=self._on_sound_changed)
         self.sound_switch.grid(row=0, column=3, sticky="w")
         self.sound_button = ctk.CTkButton(row, text="▶", width=28, command=self._on_sound_preview)
-        self.sound_button.grid(row=0, column=4, padx=(6, 0))
+        self.sound_button.grid(row=0, column=4, padx=(6, 20))
+
+        self.tray_var = ctk.BooleanVar(value=self.settings["tray_icon"])
+        self.tray_switch = ctk.CTkSwitch(row, text="Tray icon", variable=self.tray_var,
+                                         command=lambda: self._update_settings(tray_icon=bool(self.tray_var.get())))
+        self.tray_switch.grid(row=0, column=5, sticky="w")
 
         # Notes (why an option is unavailable / errors), under the options.
         self.general_note = ctk.CTkLabel(row, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT,
@@ -107,6 +113,9 @@ class SettingsTab(ctk.CTkFrame):
             self.sound_switch.configure(state="disabled")
             self.sound_button.configure(state="disabled")
             notes.append("Play sound: no audio player found (pw-play, paplay or aplay).")
+        if not tray.is_supported():
+            self.tray_switch.configure(state="disabled")
+            notes.append("Tray icon: needs AppIndicator support (reinstall with install.sh to add it).")
         self._set_general_note("\n".join(notes))
 
     def _build_key_section(self):
@@ -409,7 +418,7 @@ class SettingsTab(ctk.CTkFrame):
     def _set_general_note(self, text):
         if text:
             self.general_note.configure(text=text)
-            self.general_note.grid(row=1, column=0, columnspan=5, pady=(6, 0), sticky="w")
+            self.general_note.grid(row=1, column=0, columnspan=6, pady=(6, 0), sticky="w")
         else:
             self.general_note.grid_remove()
 

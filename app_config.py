@@ -22,6 +22,9 @@ AUTHOR = "Muhammet Sarican"
 REPO_URL = "https://github.com/muhammetsarican/toggle_keys_notifier"
 FEEDBACK_EMAIL = "muhammetsarican.info@gmail.com"
 LICENSE = "MIT"
+# Names of the Windows programs (made by build_windows.ps1).
+WINDOWS_NOTIFIER_EXE = "Toggle Keys Notifier.exe"
+WINDOWS_MENU_EXE = "Toggle Keys Notifier Menu.exe"
 VERSION_FILE = os.path.join(APP_DIR, "VERSION")
 INSTALL_CONF = os.path.join(APP_DIR, "install.conf")
 # Written by install.sh when it replaces an older version; holds that old version.
@@ -49,6 +52,8 @@ DEFAULT_SETTINGS = {
     "theme": "dark",
     # Play a short sound (sounds/on.wav or off.wav) when a lock key changes state.
     "play_sound": False,
+    # Show the notifier's tray icon (with "Open menu" and "Quit").
+    "tray_icon": True,
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,
     # Popup placement (see ui/position.py): monitors to show it on, "" = primary monitor.

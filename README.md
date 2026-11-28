@@ -10,6 +10,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 - Runs on **Linux** (installer script) and **Windows** (`.exe` files)
 - **Only reads the key state**: it watches the keyboard lights (LEDs) and never reads your key presses or touches the keyboard, and it runs as your normal user
 - **Dark** and **light** theme, **Start at login** and an optional **sound** when a key is turned on or off, in the menu
+- **Tray icon** with **Open menu** and **Quit**
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
@@ -33,9 +34,9 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 - **Settings:** stored in `%APPDATA%\toggle_keys_notifier\settings.json`. Errors are written to `log.txt` in the same folder.
 - **Updates aren't automatic:**
   1. **About → Check for updates** tells you when a new version exists, with a button to download it.
-  2. To update, end `Toggle Keys Notifier.exe` in Task Manager.
+  2. To update, choose **Quit** from the notifier's tray icon.
   3. Replace both `.exe` files with the new ones, then start the notifier again.
-- **Stopping the notifier:** it has no tray icon yet, so end `Toggle Keys Notifier.exe` in Task Manager. Starting it twice is harmless; the second copy exits straight away.
+- **Stopping the notifier:** right-click its tray icon and choose **Quit**. The tray menu also has **Open menu**. Starting it twice is harmless; the second copy exits straight away.
 
 ## Building the .exe files yourself
 
@@ -141,6 +142,10 @@ Changes are saved immediately, and the running notifier picks them up without a 
   - With the default install it turns the systemd user service on or off, the same as `systemctl --user enable` / `disable`. Updates and reinstalls keep your choice.
   - If you installed with `--no-service`, it adds or removes an autostart entry in `~/.config/autostart` instead.
   - It can't be changed when the app wasn't installed with `install.sh`.
+- **Tray icon:** shows the notifier in the system tray, next to the clock. Its menu has **Open menu** (Settings / About) and **Quit**.
+  - **Quit** stops the notifier until you start it again or log in again; the systemd service doesn't restart it after a normal quit.
+  - **Linux:** uses AppIndicator, which `install.sh` installs (PyGObject and the AyatanaAppIndicator library). It shows up in KDE Plasma, Xfce and Cinnamon, and in GNOME with the AppIndicator extension, which Ubuntu has by default. When it isn't available, the switch is disabled with a note. Run the installer again (without `--skip-deps`) to add it.
+  - **Windows:** the icon is in the notification area. Click **^** if Windows hides it.
 - **Play sound:** plays a short sound whenever a popup is shown: a rising "blip" when a key is turned on, a falling one when it's turned off. **▶** plays both so you can hear them.
   - It uses the first audio player it finds: `pw-play` (PipeWire), `paplay` (PulseAudio) or `aplay` (ALSA).
   - It's off by default, and only plays for keys whose popup is switched on.

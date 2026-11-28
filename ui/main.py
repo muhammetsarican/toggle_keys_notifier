@@ -6,9 +6,12 @@ import platform
 import app_config
 import sound
 from ui import active_screen, position
+from ui.tray import OPEN_MENU, QUIT, Tray, open_menu
 
 # How often the lock key state is checked (a few small file reads).
 LOCK_POLL_MS = 50
+# How often (in polls) the tray icon is matched to the "Tray icon" setting.
+TRAY_SYNC_POLLS = 20
 POPUP_DURATION_MS = 3000
 UPDATED_POPUP_DURATION_MS = 6000
 
@@ -38,6 +41,8 @@ class uiCreate(ctk.CTk):
         self._hideJob = None
         self._imageCache = {}
         self._lockWatcher = None
+        self._tray = Tray()
+        self._polls = 0
         # One popup window per selected screen; this window is the first, more are added as needed.
         self._windows = [self]
         self._keyLabels = {}
@@ -69,7 +74,36 @@ class uiCreate(ctk.CTk):
                 self.showFrame(key, state)
         except Exception as e:
             app_config.log("could not read the lock key state:", e)
+        if self._handleTray():
+            return  # quitting
         self.after(LOCK_POLL_MS, self._pollLockStates)
+
+    # ------------------------------------------------------------------ #
+    # Tray icon
+    # ------------------------------------------------------------------ #
+    def _handleTray(self):
+        """Carry out tray menu actions and follow the "Tray icon" setting. True when quitting."""
+        if self._polls % TRAY_SYNC_POLLS == 0:
+            wanted = bool(self.settings_watcher.get().get("tray_icon", True))
+            if wanted and not self._tray.running:
+                self._tray.start()
+            elif not wanted and self._tray.running:
+                self._tray.stop()
+        self._polls += 1
+        while not self._tray.actions.empty():
+            action = self._tray.actions.get_nowait()
+            if action == OPEN_MENU:
+                open_menu()
+            elif action == QUIT:
+                self.quitApp()
+                return True
+        return False
+
+    def quitApp(self):
+        """Quit the notifier (tray "Quit"). With the systemd service it stays stopped until the
+        next login, since a clean exit is not restarted."""
+        self._tray.stop()
+        self.destroy()
 
     def showFrame(self, key=None, state=None):
         """Show the popup for a key (Tk main thread)."""
