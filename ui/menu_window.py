@@ -27,10 +27,13 @@ class MenuWindow(ctk.CTk):
         SettingsTab(self.tabview.add("Settings"), on_layout_change=self._fit_window).pack(fill="both", expand=True)
         AboutTab(self.tabview.add("About")).pack(fill="both", expand=True)
 
-        # Size the window for the largest tab (Settings), so switching tabs does not resize it.
-        self.tabview.set("Settings")
+        # Size the window for the largest tab (Settings, shown first by default), so switching
+        # tabs does not resize it.
         self._fit_window()
-        self.tabview.set(tab if tab in TABS else "Settings")
+        # Only call set() for another tab: every set() hides the other tabs 100 ms later, so two
+        # quick set() calls would hide both tabs.
+        if tab in TABS and tab != "Settings":
+            self.tabview.set(tab)
 
     def _set_icon(self):
         if platform.system() == "Windows":

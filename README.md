@@ -1,8 +1,11 @@
 # Toggle Keys Notifier
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/website-tkn.freehour.dev-blue)](https://tkn.freehour.dev)
 
 Toggle keys notifier is a gui app that shows you a box when toggle keys opened or closed
+
+🌐 **Website:** [tkn.freehour.dev](https://tkn.freehour.dev)
 
 ## Features
 
@@ -218,7 +221,7 @@ The About tab shows:
 
 - the installed version,
 - the developer,
-- links to the GitHub page, feedback email and license.
+- links to the website ([tkn.freehour.dev](https://tkn.freehour.dev)), the GitHub page, feedback email and license.
 
 **Check for updates** looks up the latest version on GitHub. If a newer one exists, it shows the `install.sh --update` command, with a **Copy** button. Updates also install automatically (see below).
 

@@ -41,6 +41,7 @@ class AboutTab(ctk.CTkFrame):
         info.grid(row=4, column=0)
         rows = (
             ("Developer", app_config.AUTHOR, None),
+            ("Website", app_config.WEBSITE_URL.replace("https://", ""), app_config.WEBSITE_URL),
             ("GitHub", app_config.REPO_URL.replace("https://", ""), app_config.REPO_URL),
             ("Feedback", app_config.FEEDBACK_EMAIL, f"mailto:{app_config.FEEDBACK_EMAIL}"),
             ("License", f"{app_config.LICENSE} License", f"{app_config.REPO_URL}/blob/main/LICENSE"),

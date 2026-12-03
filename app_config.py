@@ -20,6 +20,7 @@ APP_DIR = APP_DIR or os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "Toggle Keys Notifier"
 AUTHOR = "Muhammet Sarican"
 REPO_URL = "https://github.com/muhammetsarican/toggle_keys_notifier"
+WEBSITE_URL = "https://tkn.freehour.dev"
 FEEDBACK_EMAIL = "muhammetsarican.info@gmail.com"
 LICENSE = "MIT"
 # Names of the Windows programs (made by build_windows.ps1).
