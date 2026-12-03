@@ -1,11 +1,11 @@
 # Toggle Keys Notifier
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Website](https://img.shields.io/badge/website-tkn.freehour.dev-blue)](https://tkn.freehour.dev)
+[![Website](https://img.shields.io/badge/website-togglekeys.freehour.dev-blue)](https://togglekeys.freehour.dev)
 
 Toggle keys notifier is a gui app that shows you a box when toggle keys opened or closed
 
-🌐 **Website:** [tkn.freehour.dev](https://tkn.freehour.dev)
+🌐 **Website:** [togglekeys.freehour.dev](https://togglekeys.freehour.dev)
 
 ## Features
 
@@ -61,7 +61,7 @@ Publishing a release (which also builds the Windows zip) is described in [Publis
 - `sudo` and Python 3. The installer pulls in everything else (Python venv and Tk)
 - systemd, if you want the notifier to start automatically at login
 
-The installer supports these package managers: **apt** (Debian, Ubuntu, Mint, Pop!_OS), **dnf/yum** (Fedora, RHEL, Rocky, Alma), **pacman** (Arch, Manjaro, EndeavourOS) and **zypper** (openSUSE). On other distributions, install the packages yourself and run the script with `--skip-deps`.
+The installer supports these package managers: **apt** (Debian, Ubuntu, Mint, Pop!\_OS), **dnf/yum** (Fedora, RHEL, Rocky, Alma), **pacman** (Arch, Manjaro, EndeavourOS) and **zypper** (openSUSE). On other distributions, install the packages yourself and run the script with `--skip-deps`.
 
 ## Installation
 
@@ -122,18 +122,18 @@ The installer:
 
 ### Installer options
 
-| Option            | Description                                                                   |
-| ----------------- | ----------------------------------------------------------------------------- |
-| `--prefix DIR`    | Install directory (default: `/opt/toggle_keys_notifier`)                      |
-| `--user NAME`     | Desktop user that runs the notifier (default: the user that invoked `sudo`)   |
-| `--display VALUE` | Display to use when the session does not set one (default: current `$DISPLAY` or `:0`) |
-| `--skip-deps`     | Do not install system packages                                                |
-| `--no-service`    | Do not install the systemd user service                                       |
-| `--no-start`      | Install and enable the service, but do not (re)start it (used by OTA updates) |
-| `--update`        | Update an existing install to the latest version, keeping its install options |
+| Option            | Description                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--prefix DIR`    | Install directory (default: `/opt/toggle_keys_notifier`)                                                                                              |
+| `--user NAME`     | Desktop user that runs the notifier (default: the user that invoked `sudo`)                                                                           |
+| `--display VALUE` | Display to use when the session does not set one (default: current `$DISPLAY` or `:0`)                                                                |
+| `--skip-deps`     | Do not install system packages                                                                                                                        |
+| `--no-service`    | Do not install the systemd user service                                                                                                               |
+| `--no-start`      | Install and enable the service, but do not (re)start it (used by OTA updates)                                                                         |
+| `--update`        | Update an existing install to the latest version, keeping its install options                                                                         |
 | `--version X.Y.Z` | Install this release instead of the latest, or with `--update` switch to it (older ones too). The install then stays on it, with no automatic updates |
-| `--uninstall`     | Remove everything the installer added                                         |
-| `-h`, `--help`    | Show help                                                                     |
+| `--uninstall`     | Remove everything the installer added                                                                                                                 |
+| `-h`, `--help`    | Show help                                                                                                                                             |
 
 ## Menu
 
@@ -176,13 +176,14 @@ The Settings tab has one switch per key: **Caps Lock**, **Num Lock** and **Scrol
   - In Active screen mode the tick boxes are disabled, the map shows a box on every screen, and the settings page shows which screen is active right now.
   - How the active screen is found:
 
-    | Desktop | Active screen | Detected via |
-    | --- | --- | --- |
-    | KDE Plasma (Wayland or X11) | The screen with the mouse pointer (KDE's default), or the screen of the focused window if *Active screen follows mouse* is off in KDE's settings | KWin |
-    | Other X11 desktops | The screen with the mouse pointer | The X server |
-    | GNOME on Wayland and other Wayland desktops | Can't be detected: Wayland doesn't let apps see where the pointer or focused window is | – |
+    | Desktop                                     | Active screen                                                                                                                                    | Detected via |
+    | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+    | KDE Plasma (Wayland or X11)                 | The screen with the mouse pointer (KDE's default), or the screen of the focused window if _Active screen follows mouse_ is off in KDE's settings | KWin         |
+    | Other X11 desktops                          | The screen with the mouse pointer                                                                                                                | The X server |
+    | GNOME on Wayland and other Wayland desktops | Can't be detected: Wayland doesn't let apps see where the pointer or focused window is                                                           | –            |
 
   - If the active screen can't be detected, the popup is shown on the primary screen, and the settings page says so.
+
 - **Screens:** tick every monitor the popup should appear on. It's shown on all ticked monitors at the same time, in the same position relative to each screen's centre. The list is detected automatically; press ⟳ after plugging in or removing a monitor. At least one screen stays ticked.
   - The primary monitor is remembered as "primary", so it follows whichever screen is primary.
   - Ticked monitors that aren't connected are skipped. If none of them is connected, the popup uses the primary monitor.
@@ -221,7 +222,7 @@ The About tab shows:
 
 - the installed version,
 - the developer,
-- links to the website ([tkn.freehour.dev](https://tkn.freehour.dev)), the GitHub page, feedback email and license.
+- links to the website ([togglekeys.freehour.dev](https://togglekeys.freehour.dev)), the GitHub page, feedback email and license.
 
 **Check for updates** looks up the latest version on GitHub. If a newer one exists, it shows the `install.sh --update` command, with a **Copy** button. Updates also install automatically (see below).
 
