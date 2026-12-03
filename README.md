@@ -363,7 +363,7 @@ Third-party works keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PA
 
 ## Feedback
 
-If you have any feedback, please reach out to me at [muhammetsarican.com](mailto:muhammetsarican.info@gmail.com)
+If you have any feedback, please reach out to me at [muhammetsarican@gmail.com](mailto:muhammetsarican@gmail.com)
 
 ## Authors
 

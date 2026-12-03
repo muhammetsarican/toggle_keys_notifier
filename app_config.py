@@ -21,7 +21,7 @@ APP_NAME = "Toggle Keys Notifier"
 AUTHOR = "Muhammet Sarican"
 REPO_URL = "https://github.com/muhammetsarican/toggle_keys_notifier"
 WEBSITE_URL = "https://tkn.freehour.dev"
-FEEDBACK_EMAIL = "muhammetsarican.info@gmail.com"
+FEEDBACK_EMAIL = "muhammetsarican@gmail.com"
 LICENSE = "MIT"
 # Names of the Windows programs (made by build_windows.ps1).
 WINDOWS_NOTIFIER_EXE = "Toggle Keys Notifier.exe"
