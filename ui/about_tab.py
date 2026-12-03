@@ -102,6 +102,14 @@ class AboutTab(ctk.CTkFrame):
             self.status.configure(text=f"Could not check for updates:\n{value}", text_color="#e06c6c")
             return
         current = app_config.get_version()
+        pinned = updater.pinned_version(conf)
+        if pinned:
+            # Installed with --version: it stays on that release until updated by hand.
+            self._update_command = f"sudo {conf['PREFIX']}/install.sh --update"
+            self.status.configure(text=f"This install stays on {pinned} (installed with --version).\n"
+                                       f"The latest release is {value}. To follow the latest release again:")
+            self._show_command()
+            return
         if updater.parse_version(value) <= updater.parse_version(current):
             self.status.configure(text=f"You're up to date ({current}).", text_color="#6cc070")
             return
@@ -117,6 +125,9 @@ class AboutTab(ctk.CTkFrame):
         self._update_command = f"sudo {conf['PREFIX']}/install.sh --update"
         self.status.configure(text=f"Version {value} is available (you have {current}).\n"
                                    "It's installed automatically, or right away with:")
+        self._show_command()
+
+    def _show_command(self):
         self.command_entry.configure(state="normal")
         self.command_entry.delete(0, "end")
         self.command_entry.insert(0, self._update_command)

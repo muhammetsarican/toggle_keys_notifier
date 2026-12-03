@@ -67,23 +67,35 @@ The installer supports these package managers: **apt** (Debian, Ubuntu, Mint, Po
 Run this as your normal user. The script asks for your sudo password when it needs it.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash
+curl -fsSL https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest/download/install.sh | bash
 ```
 
 To pass installer options, add `bash -s --` and then the options:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- --no-service
+curl -fsSL https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest/download/install.sh | bash -s -- --no-service
 ```
 
 The script downloads the latest release into a temporary folder and **checks its SHA-256 checksum** against the release's `SHA256SUMS` file. If the checksum doesn't match, it stops without installing anything. Otherwise it installs the release and deletes the temporary folder. Use `wget -qO-` instead of `curl -fsSL` if you prefer wget.
 
-To install a branch instead of the latest release (for testing), put `TKN_REF=<branch>` before `bash`. Branches have no published checksum, so the installer warns that the download is **not verified**.
+This one-liner downloads the installer of the latest **release** too, not the newest code on `main`. So a new, untested commit can't break an installation.
+
+### Installing a specific version
+
+To install an exact release instead of the latest one, add `--version`:
+
+```bash
+curl -fsSL https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest/download/install.sh | bash -s -- --version 1.9.0
+```
+
+It's checksum-verified like any install. The install then **stays on that version**: it gets no automatic updates, so a newer release can't change it until you decide to. `--version` works for releases from 1.9.0 on, the first ones with checksums. To switch versions later, or to go back to following the latest release, see [Updating by hand](#updating-by-hand).
+
+To install a branch instead of a release (for testing), put `TKN_REF=<branch>` before `bash`. Branches have no published checksum, so the installer warns that the download is **not verified**.
 
 > Piping a script into `bash` runs it immediately. If you'd like to read it first, download it, look through it, then run it:
 >
 > ```bash
-> curl -fsSLO https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh
+> curl -fsSLO https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest/download/install.sh
 > less install.sh
 > bash install.sh
 > ```
@@ -116,6 +128,7 @@ The installer:
 | `--no-service`    | Do not install the systemd user service                                       |
 | `--no-start`      | Install and enable the service, but do not (re)start it (used by OTA updates) |
 | `--update`        | Update an existing install to the latest version, keeping its install options |
+| `--version X.Y.Z` | Install this release instead of the latest, or with `--update` switch to it (older ones too). The install then stays on it, with no automatic updates |
 | `--uninstall`     | Remove everything the installer added                                         |
 | `-h`, `--help`    | Show help                                                                     |
 
@@ -235,7 +248,7 @@ Use the installer's `--update` option to update right away. Any of these works:
 
 ```bash
 # one command, no clone needed
-curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- --update
+curl -fsSL https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest/download/install.sh | bash -s -- --update
 
 # from the installed copy
 sudo /opt/toggle_keys_notifier/install.sh --update
@@ -246,10 +259,19 @@ sudo /opt/toggle_keys_notifier/install.sh --update
 
 `--update` does the following:
 
-- Checks GitHub for a newer version, and does nothing if you're already up to date.
+- Checks GitHub for a newer release, and does nothing if you're already up to date.
+- Checks the download's SHA-256 checksum.
 - Installs the update with the options you originally installed with (user, display, `--no-service`, branch).
 - Restarts the notifier.
 - Restores the previous version if the update fails.
+
+To switch to a **specific release**, newer or older, add `--version`. For example, go back to 1.9.0 if a new release causes a problem:
+
+```bash
+sudo /opt/toggle_keys_notifier/install.sh --update --version 1.9.0
+```
+
+The install then stays on that version, and automatic updates stop. `--update` without `--version` returns it to the latest release and turns automatic updates back on. The menu's **About** tab shows when an install is held at a version.
 
 If you installed with a custom `--prefix`, pass it again. To only see the installed and latest versions:
 

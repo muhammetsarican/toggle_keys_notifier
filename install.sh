@@ -11,9 +11,9 @@
 #
 # Usage:
 #   ./install.sh [options]
-#   curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- [options]
-#   curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- --update
+#   curl -fsSL https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest/download/install.sh | bash
+#   curl -fsSL https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest/download/install.sh | bash -s -- [options]
+#   curl -fsSL https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest/download/install.sh | bash -s -- --version 1.9.0
 #
 # Downloads come from the latest GitHub release and are checked against its SHA256SUMS
 # (set TKN_REF=<branch> to install an unverified branch instead).
@@ -26,6 +26,9 @@
 #   --no-service      Do not install/enable the systemd user service
 #   --no-start        Install/enable the service but do not (re)start it (used by OTA updates)
 #   --update          Update an existing install to the latest version (keeps its install options)
+#   --version VERSION Install (or with --update: switch to) this release instead of the latest,
+#                     e.g. --version 1.9.0. The install then stays on it: no automatic updates
+#                     until you run --update without --version.
 #   --uninstall       Remove everything this script installed
 #   -h, --help        Show this help
 #
@@ -57,6 +60,7 @@ NO_SERVICE=0
 NO_START=0
 UPDATE=0
 UNINSTALL=0
+REQ_VERSION=""   # --version: install / switch to this release and stay on it
 
 info()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn()  { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -87,15 +91,39 @@ sha256_of() {  # sha256_of FILE
     fi
 }
 
+# --version and --update are needed before the full option parsing, to decide what to download.
+early_update=0
+prev_arg=""
+for arg in "$@"; do
+    [[ "$prev_arg" == "--version" ]] && REQ_VERSION="$arg"
+    [[ "$arg" == "--update" ]] && early_update=1
+    prev_arg="$arg"
+done
+REQ_VERSION="${REQ_VERSION#v}"
+[[ -z "$REQ_VERSION" || "$REQ_VERSION" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]] || die "invalid --version '$REQ_VERSION' (example: --version 1.9.0)."
+[[ -n "$REQ_VERSION" && "$REPO_REF" != "release" ]] && die "--version installs a release; it cannot be combined with TKN_REF=$REPO_REF."
+
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
-if [[ -z "$SCRIPT_PATH" || ! -f "$SCRIPT_PATH" || ! -f "$(dirname "$SCRIPT_PATH")/main.py" ]]; then
+SCRIPT_DIR="$(dirname "${SCRIPT_PATH:-.}")"
+local_version="$(cat "${SCRIPT_DIR}/VERSION" 2>/dev/null || true)"
+# Download the project when this script runs on its own (piped from curl), or when another
+# release was asked for with --version (except for --update, which leaves it to the updater).
+if [[ -z "$SCRIPT_PATH" || ! -f "$SCRIPT_PATH" || ! -f "${SCRIPT_DIR}/main.py" ]] \
+        || [[ -n "$REQ_VERSION" && $early_update -eq 0 && "$local_version" != "$REQ_VERSION" ]]; then
     tmp_dir="$(mktemp -d)"
     trap 'rm -rf "$tmp_dir"' EXIT
     if [[ "$REPO_REF" == "release" ]]; then
-        sums_url="${REPO_URL}/releases/latest/download/SHA256SUMS"
-        info "Downloading the checksums of the latest release..."
-        download "$sums_url" "$tmp_dir/SHA256SUMS" \
-            || die "could not download $sums_url (has a release with checksums been published?)"
+        if [[ -n "$REQ_VERSION" ]]; then
+            sums_url="${REPO_URL}/releases/download/v${REQ_VERSION}/SHA256SUMS"
+            info "Downloading the checksums of release ${REQ_VERSION}..."
+            download "$sums_url" "$tmp_dir/SHA256SUMS" \
+                || die "could not download $sums_url (does release v${REQ_VERSION} exist and have checksums? They exist from 1.9.0 on.)"
+        else
+            sums_url="${REPO_URL}/releases/latest/download/SHA256SUMS"
+            info "Downloading the checksums of the latest release..."
+            download "$sums_url" "$tmp_dir/SHA256SUMS" \
+                || die "could not download $sums_url (has a release with checksums been published?)"
+        fi
         # Line for the Linux archive: "<sha256>  toggle-keys-notifier-<version>.tar.gz"
         read -r expected archive_name < <(awk '{ sub(/^\*/, "", $2) }
             $1 ~ /^[0-9a-f]{64}$/ && $2 ~ /^toggle-keys-notifier-[0-9]+(\.[0-9]+)*\.tar\.gz$/ { print $1, $2; exit }' \
@@ -103,6 +131,8 @@ if [[ -z "$SCRIPT_PATH" || ! -f "$SCRIPT_PATH" || ! -f "$(dirname "$SCRIPT_PATH"
         [[ -n "${archive_name:-}" ]] || die "the latest release's SHA256SUMS does not list a Linux archive."
         release_version="${archive_name#toggle-keys-notifier-}"
         release_version="${release_version%.tar.gz}"
+        [[ -z "$REQ_VERSION" || "$release_version" == "$REQ_VERSION" ]] \
+            || die "release v${REQ_VERSION} lists ${archive_name} instead of version ${REQ_VERSION}."
         archive_url="${REPO_URL}/releases/download/v${release_version}/${archive_name}"
         info "Downloading Toggle Keys Notifier ${release_version}..."
         download "$archive_url" "$tmp_dir/src.tar.gz" || die "download failed: $archive_url"
@@ -135,6 +165,7 @@ while [[ $# -gt 0 ]]; do
         --no-service) NO_SERVICE=1; shift ;;
         --no-start)   NO_START=1; shift ;;
         --update)     UPDATE=1; shift ;;
+        --version)    REQ_VERSION="${2:?--version needs a value}"; REQ_VERSION="${REQ_VERSION#v}"; shift 2 ;;
         --uninstall)  UNINSTALL=1; shift ;;
         -h|--help)    usage; exit 0 ;;
         *)            die "unknown option: $1 (see --help)" ;;
@@ -201,12 +232,16 @@ user_systemctl() {
 # --------------------------------------------------------------------------- #
 if [[ $UPDATE -eq 1 ]]; then
     old_version="$(cat "${PREFIX}/VERSION" 2>/dev/null || echo unknown)"
-    info "Checking for updates (installed: $old_version)..."
-    "$VENV_PY" "${PREFIX}/updater.py" --from-installer \
+    if [[ -n "$REQ_VERSION" ]]; then
+        info "Switching to release $REQ_VERSION (installed: $old_version)..."
+    else
+        info "Checking for updates (installed: $old_version)..."
+    fi
+    "$VENV_PY" "${PREFIX}/updater.py" --from-installer ${REQ_VERSION:+--version "$REQ_VERSION"} \
         || die "update failed; the installed version ($old_version) was kept."
     new_version="$(cat "${PREFIX}/VERSION" 2>/dev/null || echo unknown)"
     if [[ "$new_version" == "$old_version" ]]; then
-        info "Already up to date ($old_version)."
+        info "Installed version unchanged ($old_version)."
         exit 0
     fi
     if [[ "$(conf_get NO_SERVICE)" != "1" && -f "$UNIT_FILE" ]] && user_systemctl restart "$SERVICE_NAME"; then
@@ -331,6 +366,7 @@ PREFIX=${PREFIX}
 TARGET_USER=${TARGET_USER}
 FALLBACK_DISPLAY=${FALLBACK_DISPLAY}
 NO_SERVICE=${NO_SERVICE}
+PINNED_VERSION=${REQ_VERSION}
 REPO_URL=${REPO_URL}
 REPO_REF=${REPO_REF}
 EOF

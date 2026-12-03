@@ -1,8 +1,10 @@
 # Builds the release files and their checksums:
 #   toggle-keys-notifier-<version>.tar.gz          Linux (used by install.sh and the updater)
 #   toggle-keys-notifier-windows-<version>.zip     Windows .exe files (build_windows.ps1)
-#   SHA256SUMS                                      SHA-256 of both; install.sh and the updater
-#                                                   refuse a download that does not match
+#   install.sh                                      the installer of this release (for the curl
+#                                                   one-liner: releases/latest/download/install.sh)
+#   SHA256SUMS                                      SHA-256 of all of them; install.sh and the
+#                                                   updater refuse a download that does not match
 # - When a GitHub release is published: the files are attached to that release. The release
 #   tag must be "v" + the VERSION file (e.g. v1.9.0), because the version is read from the
 #   file names.
@@ -40,11 +42,12 @@ jobs:
           mkdir -p out
           git archive --format=tar.gz --prefix="toggle-keys-notifier-$version/" \
             -o "out/toggle-keys-notifier-$version.tar.gz" HEAD
+          cp install.sh out/install.sh
 
       - uses: actions/upload-artifact@v4
         with:
           name: source
-          path: out/*.tar.gz
+          path: out/*
 
   windows:
     needs: source   # only build when the tag check passed
@@ -77,7 +80,7 @@ jobs:
       - name: Checksums
         working-directory: release
         run: |
-          sha256sum toggle-keys-notifier-*.tar.gz toggle-keys-notifier-windows-*.zip > SHA256SUMS
+          sha256sum toggle-keys-notifier-*.tar.gz toggle-keys-notifier-windows-*.zip install.sh > SHA256SUMS
           cat SHA256SUMS
 
       - uses: actions/upload-artifact@v4

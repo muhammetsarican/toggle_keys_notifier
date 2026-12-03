@@ -10,6 +10,10 @@ install options, and the notifier restarts itself in place on the new code.
 Installs that follow a branch instead (TKN_REF=<branch>) are updated from that branch's
 archive, which has no published checksum.
 
+Installs made with `install.sh --version X` stay on release X (PINNED_VERSION in install.conf):
+no automatic updates until `install.sh --update` (latest) or `--update --version Y` (another
+release, also older ones).
+
 Run `python updater.py --check` to only print the installed/latest versions.
 """
 import hashlib
@@ -23,6 +27,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import app_config
@@ -80,16 +85,34 @@ def uses_releases(conf):
     return conf.get("REPO_REF", "release") in RELEASE_REFS
 
 
-def fetch_release_info(conf):
-    """(version, archive file name, sha256) of the latest release, from its SHA256SUMS."""
+def pinned_version(conf):
+    """The release this install stays on (installed with --version), or None."""
+    return (conf or {}).get("PINNED_VERSION") or None
+
+
+def fetch_release_info(conf, version=None):
+    """(version, archive file name, sha256) from a release's SHA256SUMS: the latest release,
+    or release `version` (e.g. "1.9.0")."""
     repo = conf["REPO_URL"].rstrip("/")
-    text = _http_get(f"{repo}/releases/latest/download/{SUMS_NAME}").decode("utf-8", "replace")
+    where = f"download/v{version}" if version else "latest/download"
+    label = f"release v{version}" if version else "the latest release"
+    try:
+        text = _http_get(f"{repo}/releases/{where}/{SUMS_NAME}").decode("utf-8", "replace")
+    except urllib.error.URLError as e:
+        # HTTP 404 from GitHub, or a missing file for a local (file://) repository
+        missing = getattr(e, "code", None) == 404 or isinstance(getattr(e, "reason", None), FileNotFoundError)
+        if not missing:
+            raise
+        raise RuntimeError(f"no {SUMS_NAME} found for {label}; "
+                           "releases have checksums from 1.9.0 on") from None
     for line in text.splitlines():
         match = ARCHIVE_LINE.match(line.strip())
         if match:
-            sha256, name, version = match.groups()
-            return version, name, sha256
-    raise RuntimeError(f"the latest release's {SUMS_NAME} does not list a Linux archive")
+            sha256, name, found = match.groups()
+            if version and found != version:
+                raise RuntimeError(f"{label} lists {name} instead of version {version}")
+            return found, name, sha256
+    raise RuntimeError(f"{SUMS_NAME} of {label} does not list a Linux archive")
 
 
 def fetch_latest_version(conf):
@@ -102,14 +125,15 @@ def fetch_latest_version(conf):
     return latest
 
 
-def download_source(conf, path):
-    """Download the source archive to `path`; for releases, verify its SHA-256 (raises on mismatch)."""
+def download_source(conf, path, version=None):
+    """Download the source archive (the latest release, or release `version`) to `path`; for
+    releases, verify its SHA-256 (raises on mismatch)."""
     repo = conf["REPO_URL"].rstrip("/")
     if not uses_releases(conf):
         app_config.log(f"updating from '{conf['REPO_REF']}': branches have no checksum, not verified")
         data = _http_get(f"{repo}/archive/{conf['REPO_REF']}.tar.gz")
     else:
-        version, name, expected = fetch_release_info(conf)
+        version, name, expected = fetch_release_info(conf, version)
         data = _http_get(f"{repo}/releases/download/v{version}/{name}")
         actual = hashlib.sha256(data).hexdigest()
         if actual != expected:
@@ -142,8 +166,9 @@ def _safe_extract(archive_path, dest):
         tar.extractall(dest)
 
 
-def perform_update(conf):
-    """Download the configured branch and re-run its installer. Raises on failure."""
+def perform_update(conf, version=None):
+    """Download the latest release (or release `version`, which the install then stays on) and
+    re-run its installer. Raises on failure."""
     import fcntl  # Linux only; imported here so the module also loads on other systems.
 
     # Only one update at a time (automatic OTA check vs. `install.sh --update`). The lock file
@@ -153,13 +178,13 @@ def perform_update(conf):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("another update is already running") from None
-        _perform_update_locked(conf)
+        _perform_update_locked(conf, version)
 
 
-def _perform_update_locked(conf):
+def _perform_update_locked(conf, version=None):
     with tempfile.TemporaryDirectory(prefix="tkn-update-") as tmp:
         archive = os.path.join(tmp, "src.tar.gz")
-        download_source(conf, archive)
+        download_source(conf, archive, version)
         extract_dir = os.path.join(tmp, "src")
         os.mkdir(extract_dir)
         _safe_extract(archive, extract_dir)
@@ -175,6 +200,8 @@ def _perform_update_locked(conf):
                "--skip-deps", "--no-start"]
         if conf.get("FALLBACK_DISPLAY"):
             cmd += ["--display", conf["FALLBACK_DISPLAY"]]
+        if version:
+            cmd += ["--version", version]  # recorded in install.conf: the install stays on it
         if conf.get("NO_SERVICE") == "1":
             cmd.append("--no-service")
         ref = "release" if uses_releases(conf) else conf["REPO_REF"]
@@ -220,6 +247,10 @@ def install_update(conf):
 
 def _update_loop(app, conf, watcher):
     time.sleep(FIRST_CHECK_DELAY)
+    if pinned_version(conf):
+        app_config.log(f"staying on release {pinned_version(conf)} (installed with --version): "
+                       "no automatic updates")
+        return
     while True:
         if watcher.get().get("auto_update", True):
             try:
@@ -247,27 +278,61 @@ def start_background_updates(app):
     threading.Thread(target=_update_loop, args=(app, conf, watcher), name="ota-updater", daemon=True).start()
 
 
+def set_pinned_version(version):
+    """Write PINNED_VERSION in install.conf ("" = follow the latest release). Needs root."""
+    with open(app_config.INSTALL_CONF) as f:
+        lines = [line for line in f.read().splitlines() if not line.startswith("PINNED_VERSION=")]
+    lines.append(f"PINNED_VERSION={version}")
+    with open(app_config.INSTALL_CONF, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def main(argv):
     """`updater.py --check` prints the versions; without it (as root) installs a newer version.
+    `--version X` switches to release X (also older ones) and stays on it.
     `--auto` is used by the notifier's automatic updates (through sudo).
 
-    Prefer `install.sh --update`, which also restarts the notifier afterwards.
+    Prefer `install.sh --update [--version X]`, which also restarts the notifier afterwards.
     """
     conf = read_install_conf()
     if conf is None:
         return "This is not an install.sh installation (install.conf not found)."
+    requested = None
+    if "--version" in argv:
+        index = argv.index("--version")
+        requested = argv[index + 1].lstrip("v") if index + 1 < len(argv) else ""
+        if not re.fullmatch(r"\d+(\.\d+){0,3}", requested):
+            return "--version needs a release number, e.g. --version 1.9.0"
+    pinned = pinned_version(conf)
     try:
         current = app_config.get_version()
-        latest = fetch_latest_version(conf)
-        print(f"installed: {current}  latest: {latest}", flush=True)
         if "--check" in argv:
+            latest = fetch_latest_version(conf)
+            print(f"installed: {current}  latest: {latest}" + (f"  (stays on {pinned})" if pinned else ""))
             return None
-        if parse_version(latest) <= parse_version(current):
-            print("Already up to date.")
+        if "--auto" in argv and pinned:
+            print(f"Staying on release {pinned} (installed with --version); no automatic update.")
             return None
         if os.geteuid() != 0:
-            return "Run as root to install the update."
-        perform_update(conf)
+            return "Run as root to install updates."
+        if requested:
+            if parse_version(requested) == parse_version(current):
+                set_pinned_version(requested)
+                print(f"Already on {current}; the install now stays on it (no automatic updates).")
+                return None
+            print(f"installed: {current}  switching to: {requested}", flush=True)
+            perform_update(conf, requested)
+        else:
+            latest = fetch_latest_version(conf)
+            print(f"installed: {current}  latest: {latest}", flush=True)
+            if parse_version(latest) <= parse_version(current):
+                if pinned:
+                    set_pinned_version("")
+                    print("Already up to date; the install follows the latest release again.")
+                else:
+                    print("Already up to date.")
+                return None
+            perform_update(conf)
     except Exception as e:
         return f"update failed: {e}"
     if "--from-installer" not in argv and "--auto" not in argv:
