@@ -48,10 +48,7 @@ powershell -ExecutionPolicy Bypass -File build_windows.ps1
 
 It builds both programs with [PyInstaller](https://pyinstaller.org) into `dist\`. It also creates `dist\toggle-keys-notifier-windows-<version>.zip`, containing the programs and the license files of everything bundled into them.
 
-**Publishing (maintainers):**
-1. Bump [`VERSION`](VERSION) and push.
-2. Publish a GitHub release (for example tag `v1.7.0`).
-3. The [Build Windows](.github/workflows/build-windows.yml) workflow builds the zip on GitHub's Windows machines and attaches it to the release. You can also start that workflow by hand from the **Actions** tab; the zip is then a download on the run's page.
+Publishing a release (which also builds the Windows zip) is described in [Publishing a release](#publishing-a-release-maintainers).
 
 # Linux
 
@@ -79,7 +76,9 @@ To pass installer options, add `bash -s --` and then the options:
 curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- --no-service
 ```
 
-The script downloads the latest version of the project into a temporary folder, installs it, and then deletes the temporary folder. Use `wget -qO-` instead of `curl -fsSL` if you prefer wget.
+The script downloads the latest release into a temporary folder and **checks its SHA-256 checksum** against the release's `SHA256SUMS` file. If the checksum doesn't match, it stops without installing anything. Otherwise it installs the release and deletes the temporary folder. Use `wget -qO-` instead of `curl -fsSL` if you prefer wget.
+
+To install a branch instead of the latest release (for testing), put `TKN_REF=<branch>` before `bash`. Branches have no published checksum, so the installer warns that the download is **not verified**.
 
 > Piping a script into `bash` runs it immediately. If you'd like to read it first, download it, look through it, then run it:
 >
@@ -212,11 +211,13 @@ The About tab shows:
 
 ## Updates (OTA)
 
-The notifier updates itself. About a minute after it starts, and then every 6 hours, it compares the installed [`VERSION`](VERSION) with the `VERSION` file on the `main` branch on GitHub. When GitHub has a newer version, the notifier:
+The notifier updates itself. About a minute after it starts, and then every 6 hours, it compares the installed [`VERSION`](VERSION) with the [latest GitHub release](https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest). When the release is newer, the notifier:
 
-1. downloads the latest version of the project,
+1. downloads the release's Linux archive and **checks its SHA-256 checksum** against the release's `SHA256SUMS` file. If it doesn't match, the update stops and nothing is installed; the next check tries again.
 2. runs its `install.sh` with your original install options (saved in `/opt/toggle_keys_notifier/install.conf`),
 3. restarts itself on the new version.
+
+Installs made before checksums existed followed the `main` branch; they switch to releases automatically.
 
 After an update, the next time the notifier starts it shows an **Updated! 👍🫰** popup with an update icon in the usual popup position (on every ticked screen), with the old and new version (for example `1.1.1 → 1.2.0`). This happens however the update was installed: automatically, with `--update`, or by running the installer again.
 
@@ -258,9 +259,37 @@ If you installed with a custom `--prefix`, pass it again. To only see the instal
 
 To turn automatic updates off, set `"auto_update": false` in `~/.config/toggle_keys_notifier/settings.json`.
 
-> **Publishing a new version (maintainers):** bump the number in [`VERSION`](VERSION) (for example `1.1.0` → `1.2.0`) and push to `main`. Installed copies pick it up at their next automatic check, or right away with `--update`.
+Installed copies pick up a new release at their next automatic check, or right away with `--update`.
 
 To reinstall from scratch, for example to change install options, run the installer without `--update`.
+
+## Publishing a release (maintainers)
+
+1. Bump [`VERSION`](VERSION) (for example `1.8.0` → `1.9.0`), commit and push.
+2. On GitHub, publish a release whose tag is `v` + that version (for example `v1.9.0`).
+3. The [Release](.github/workflows/release.yml) workflow then:
+   - checks that the tag matches `VERSION`, and stops if it doesn't,
+   - builds `toggle-keys-notifier-<version>.tar.gz` (Linux) and `toggle-keys-notifier-windows-<version>.zip` (Windows .exe files),
+   - writes their SHA-256 checksums to `SHA256SUMS`,
+   - attaches all three files to the release.
+
+   Installs and updates use these files. Until a release with `SHA256SUMS` exists, the curl install and automatic updates can't find a version to install.
+
+You can also start the workflow by hand from the **Actions** tab. The files are then a download on the run's page.
+
+## Verifying a download yourself
+
+Every release has a `SHA256SUMS` file. To check a file you downloaded:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS          # Linux, in the folder with both files
+```
+
+```powershell
+Get-FileHash .\toggle-keys-notifier-windows-1.9.0.zip -Algorithm SHA256   # Windows
+```
+
+On Windows, compare the printed hash with the zip's line in `SHA256SUMS`. A checksum proves the file is exactly the one published with the release, so a damaged or swapped download is caught. It can't protect against someone who controls the GitHub repository itself, since they could replace both files.
 
 ## Managing the service
 

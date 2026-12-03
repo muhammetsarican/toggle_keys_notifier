@@ -1,13 +1,18 @@
 """Over-the-air (OTA) updates for Linux installs made with install.sh.
 
-The running notifier (root, via sudo) compares the installed VERSION with the
-VERSION file on the configured GitHub branch shortly after start-up and then
-periodically. When a newer version is published it downloads the repository
-archive, re-runs its install.sh with the original install options and restarts
-itself in place on the new code.
+The running notifier compares the installed VERSION with the latest GitHub release
+shortly after start-up and then periodically. Every release publishes a SHA256SUMS
+file; it gives the latest version and the SHA-256 of its Linux archive. When a newer
+version exists, the archive is downloaded, checked against that checksum (a mismatch
+stops the update, nothing is installed), its install.sh is re-run with the original
+install options, and the notifier restarts itself in place on the new code.
+
+Installs that follow a branch instead (TKN_REF=<branch>) are updated from that branch's
+archive, which has no published checksum.
 
 Run `python updater.py --check` to only print the installed/latest versions.
 """
+import hashlib
 import os
 import platform
 import re
@@ -63,12 +68,56 @@ def _http_get(url):
         return response.read()
 
 
+# "release" = the latest GitHub release (verified). "main" = installs from before checksums,
+# which followed the main branch; they now follow releases too.
+RELEASE_REFS = ("release", "main")
+SUMS_NAME = "SHA256SUMS"
+# "<sha256>  toggle-keys-notifier-<version>.tar.gz" (sha256sum output; "*" = binary mode)
+ARCHIVE_LINE = re.compile(r"^([0-9a-f]{64})\s+\*?(toggle-keys-notifier-(\d+(?:\.\d+){0,3})\.tar\.gz)$")
+
+
+def uses_releases(conf):
+    return conf.get("REPO_REF", "release") in RELEASE_REFS
+
+
+def fetch_release_info(conf):
+    """(version, archive file name, sha256) of the latest release, from its SHA256SUMS."""
+    repo = conf["REPO_URL"].rstrip("/")
+    text = _http_get(f"{repo}/releases/latest/download/{SUMS_NAME}").decode("utf-8", "replace")
+    for line in text.splitlines():
+        match = ARCHIVE_LINE.match(line.strip())
+        if match:
+            sha256, name, version = match.groups()
+            return version, name, sha256
+    raise RuntimeError(f"the latest release's {SUMS_NAME} does not list a Linux archive")
+
+
 def fetch_latest_version(conf):
+    if uses_releases(conf):
+        return fetch_release_info(conf)[0]
     latest = _http_get(_raw_file_url(conf, "VERSION")).decode("utf-8", "replace").strip()
     # Guard against error pages/captive portals being parsed as a (huge) version number.
     if not re.fullmatch(r"\d+(\.\d+){0,3}", latest):
         raise ValueError(f"unexpected remote VERSION content: {latest[:40]!r}")
     return latest
+
+
+def download_source(conf, path):
+    """Download the source archive to `path`; for releases, verify its SHA-256 (raises on mismatch)."""
+    repo = conf["REPO_URL"].rstrip("/")
+    if not uses_releases(conf):
+        app_config.log(f"updating from '{conf['REPO_REF']}': branches have no checksum, not verified")
+        data = _http_get(f"{repo}/archive/{conf['REPO_REF']}.tar.gz")
+    else:
+        version, name, expected = fetch_release_info(conf)
+        data = _http_get(f"{repo}/releases/download/v{version}/{name}")
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != expected:
+            raise RuntimeError(f"checksum mismatch for {name}: expected {expected}, got {actual}; "
+                               "the update was not installed")
+        app_config.log(f"checksum OK for {name} (SHA-256 {actual})")
+    with open(path, "wb") as f:
+        f.write(data)
 
 
 def check_for_update(conf):
@@ -108,11 +157,9 @@ def perform_update(conf):
 
 
 def _perform_update_locked(conf):
-    archive_url = f"{conf['REPO_URL'].rstrip('/')}/archive/{conf['REPO_REF']}.tar.gz"
     with tempfile.TemporaryDirectory(prefix="tkn-update-") as tmp:
         archive = os.path.join(tmp, "src.tar.gz")
-        with open(archive, "wb") as f:
-            f.write(_http_get(archive_url))
+        download_source(conf, archive)
         extract_dir = os.path.join(tmp, "src")
         os.mkdir(extract_dir)
         _safe_extract(archive, extract_dir)
@@ -130,7 +177,8 @@ def _perform_update_locked(conf):
             cmd += ["--display", conf["FALLBACK_DISPLAY"]]
         if conf.get("NO_SERVICE") == "1":
             cmd.append("--no-service")
-        env = dict(os.environ, TKN_REPO_URL=conf["REPO_URL"], TKN_REF=conf["REPO_REF"])
+        ref = "release" if uses_releases(conf) else conf["REPO_REF"]
+        env = dict(os.environ, TKN_REPO_URL=conf["REPO_URL"], TKN_REF=ref)
 
         # The installer deletes and recreates the install dir; if it fails half-way (e.g. pip has
         # no network) the notifier would not start again. Keep a copy and roll back on failure.

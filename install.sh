@@ -15,6 +15,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- [options]
 #   curl -fsSL https://raw.githubusercontent.com/muhammetsarican/toggle_keys_notifier/main/install.sh | bash -s -- --update
 #
+# Downloads come from the latest GitHub release and are checked against its SHA256SUMS
+# (set TKN_REF=<branch> to install an unverified branch instead).
+#
 # Options:
 #   --prefix DIR      Install directory (default: /opt/toggle_keys_notifier)
 #   --user NAME       Desktop user that runs the notifier (default: the user who ran sudo)
@@ -40,7 +43,11 @@ LEGACY_FILES=(
     "/usr/local/share/applications/toggle-keys-notifier-settings.desktop"
 )
 REPO_URL="${TKN_REPO_URL:-https://github.com/muhammetsarican/toggle_keys_notifier}"
-REPO_REF="${TKN_REF:-main}"
+# "release": the latest GitHub release, verified with its SHA256SUMS (default).
+# Any other value: that branch or tag, downloaded without a checksum (for testing).
+REPO_REF="${TKN_REF:-release}"
+# Installs from before checksums followed "main"; they now follow releases.
+[[ "$REPO_REF" == "main" ]] && REPO_REF="release"
 
 PREFIX="/opt/${APP_NAME}"
 TARGET_USER=""
@@ -59,20 +66,55 @@ usage() { sed -n '3,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
 
 # --------------------------------------------------------------------------- #
 # Bootstrap: when piped from curl there are no project files next to the
-# script, so download the repository and run the installer from that copy.
+# script, so download the project and run the installer from that copy.
+# Releases are verified with the SHA-256 checksums published with them.
 # --------------------------------------------------------------------------- #
+download() {  # download URL FILE
+    if command -v curl >/dev/null; then
+        curl -fsSL "$1" -o "$2"
+    elif command -v wget >/dev/null; then
+        wget -qO "$2" "$1"
+    else
+        die "curl or wget is required to download the project."
+    fi
+}
+
+sha256_of() {  # sha256_of FILE
+    if command -v sha256sum >/dev/null; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
+    fi
+}
+
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 if [[ -z "$SCRIPT_PATH" || ! -f "$SCRIPT_PATH" || ! -f "$(dirname "$SCRIPT_PATH")/main.py" ]]; then
     tmp_dir="$(mktemp -d)"
     trap 'rm -rf "$tmp_dir"' EXIT
-    archive_url="${REPO_URL}/archive/${REPO_REF}.tar.gz"
-    info "Downloading Toggle Keys Notifier ($REPO_REF) from $REPO_URL..."
-    if command -v curl >/dev/null; then
-        curl -fsSL "$archive_url" -o "$tmp_dir/src.tar.gz" || die "download failed: $archive_url"
-    elif command -v wget >/dev/null; then
-        wget -qO "$tmp_dir/src.tar.gz" "$archive_url" || die "download failed: $archive_url"
+    if [[ "$REPO_REF" == "release" ]]; then
+        sums_url="${REPO_URL}/releases/latest/download/SHA256SUMS"
+        info "Downloading the checksums of the latest release..."
+        download "$sums_url" "$tmp_dir/SHA256SUMS" \
+            || die "could not download $sums_url (has a release with checksums been published?)"
+        # Line for the Linux archive: "<sha256>  toggle-keys-notifier-<version>.tar.gz"
+        read -r expected archive_name < <(awk '{ sub(/^\*/, "", $2) }
+            $1 ~ /^[0-9a-f]{64}$/ && $2 ~ /^toggle-keys-notifier-[0-9]+(\.[0-9]+)*\.tar\.gz$/ { print $1, $2; exit }' \
+            "$tmp_dir/SHA256SUMS") || true
+        [[ -n "${archive_name:-}" ]] || die "the latest release's SHA256SUMS does not list a Linux archive."
+        release_version="${archive_name#toggle-keys-notifier-}"
+        release_version="${release_version%.tar.gz}"
+        archive_url="${REPO_URL}/releases/download/v${release_version}/${archive_name}"
+        info "Downloading Toggle Keys Notifier ${release_version}..."
+        download "$archive_url" "$tmp_dir/src.tar.gz" || die "download failed: $archive_url"
+        actual="$(sha256_of "$tmp_dir/src.tar.gz")"
+        [[ "$actual" == "$expected" ]] \
+            || die "checksum mismatch for ${archive_name}: expected ${expected}, got ${actual}. Nothing was installed."
+        info "Checksum OK (SHA-256 ${actual})."
     else
-        die "curl or wget is required to download the project."
+        warn "Installing from '${REPO_REF}': branches have no published checksum, so this download is NOT verified."
+        archive_url="${REPO_URL}/archive/${REPO_REF}.tar.gz"
+        info "Downloading Toggle Keys Notifier ($REPO_REF) from $REPO_URL..."
+        download "$archive_url" "$tmp_dir/src.tar.gz" || die "download failed: $archive_url"
     fi
     mkdir "$tmp_dir/src"
     tar -xzf "$tmp_dir/src.tar.gz" -C "$tmp_dir/src" --strip-components=1 || die "could not extract $archive_url"

@@ -86,7 +86,7 @@ class AboutTab(ctk.CTkFrame):
 
     def _check_worker(self):
         conf = updater.read_install_conf()
-        source = conf or {"REPO_URL": app_config.REPO_URL, "REPO_REF": "main"}
+        source = conf or {"REPO_URL": app_config.REPO_URL, "REPO_REF": "release"}
         try:
             self._check_result = ("ok", conf, updater.fetch_latest_version(source))
         except Exception as e:
