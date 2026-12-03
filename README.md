@@ -348,6 +348,10 @@ If you set the notifier up by hand with the steps in older versions of this READ
   - If no popup appears, check that `ls /sys/class/leds | grep lock` lists your keyboard. A key without such an entry can't be watched.
 - **Automatic updates fail with `sudo: a password is required`.** Make sure `/etc/sudoers` includes `@includedir /etc/sudoers.d`. Then run the installer again.
 
+## Contributing
+
+Bug reports, tests on other desktops and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run the app from the source code and how the code is organised.
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
