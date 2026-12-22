@@ -1,0 +1,422 @@
+"""The "Translate" button that appears next to the mouse pointer when text is selected.
+
+Off by default (the "selection_button" setting). It only notices *that* a selection was made;
+the selected text itself is read only when the button is clicked (by translate.py).
+
+How a new selection is noticed:
+- Linux, Wayland: `wl-paste --primary --watch` (needs the data-control protocol: KDE Plasma,
+  wlroots desktops such as Sway or Hyprland; not GNOME). wl-clipboard passes the selection's
+  state to the watch command: only "data" counts. "sensitive" (e.g. a password from a password
+  manager), "nil" and "clear" are skipped, and the content is never read by this module.
+- Linux, X11: the XFIXES extension reports when the PRIMARY selection changes owner.
+- Windows: there is no "selected text"; the button appears when text is *copied* (Ctrl+C).
+
+Where the button appears: next to the mouse pointer, since no program can know where another
+program's selected text is (with mouse selection the pointer is at its end). On KDE Wayland the
+pointer position comes from KWin (a tiny KWin script reports it over D-Bus); on X11 and Windows
+from Tk. Elsewhere it appears where the key popups appear.
+"""
+import os
+import platform
+import queue
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+import customtkinter as ctk
+
+import app_config
+from ui import position
+
+DEBOUNCE_MS = 450          # wait until the selection stops changing (dragging)
+SHOW_MS = 4000             # hidden again after this long (not while the mouse is over it)
+POINTER_TIMEOUT = 0.5      # seconds to wait for KWin's answer
+OFFSET = (14, 18)          # from the pointer, so the button does not cover the text
+IGNORE_AFTER_CLICK = 15.0  # Windows: ignore clipboard changes (our own copy of the translation)
+# A clipboard manager (e.g. KDE's Klipper, "prevent empty clipboard") puts the old selection back
+# right after it was cleared, e.g. when the app it came from closes: that is not a new selection.
+RESTORE_WINDOW = 0.3
+PROBE_SECONDS = 0.5
+ACCENT = "#1f6aa5"
+ACCENT_HOVER = "#144870"
+
+
+def _wayland():
+    return platform.system() == "Linux" and bool(os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _watch_command():
+    # Prints one line per selection change with its state (data / sensitive / nil / clear).
+    return ["wl-paste", "--primary", "--watch", "sh", "-c", 'echo "${CLIPBOARD_STATE:-data}"']
+
+
+# --------------------------------------------------------------------------- #
+# Is it supported here?
+# --------------------------------------------------------------------------- #
+def support():
+    """(supported, reason when not). May take PROBE_SECONDS on Wayland."""
+    system = platform.system()
+    if system == "Windows":
+        return True, ""
+    if system != "Linux":
+        return False, "not available on this system"
+    if _wayland():
+        if shutil.which("wl-paste") is None:
+            return False, "needs wl-clipboard (wl-paste)"
+        try:
+            proc = subprocess.Popen(_watch_command(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL)
+        except OSError as e:
+            return False, str(e)
+        try:
+            proc.wait(PROBE_SECONDS)
+            return False, "your desktop does not report text selections (e.g. GNOME on Wayland)"
+        except subprocess.TimeoutExpired:  # still watching: supported
+            proc.terminate()
+            proc.wait()
+            return True, ""
+    try:
+        from Xlib import display
+        d = display.Display()
+        ok = d.has_extension("XFIXES")
+        d.close()
+        return (True, "") if ok else (False, "the X server has no XFIXES extension")
+    except Exception as e:
+        return False, f"X11 selection watching is not available ({type(e).__name__})"
+
+
+# --------------------------------------------------------------------------- #
+# Noticing selections (background threads -> queue)
+# --------------------------------------------------------------------------- #
+class _WaylandWatch:
+    def __init__(self, events):
+        self.events = events
+        self.proc = None
+
+    def start(self):
+        self.proc = subprocess.Popen(_watch_command(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
+        threading.Thread(target=self._read, args=(self.proc,), name="selection-watch", daemon=True).start()
+
+    def _read(self, proc):
+        first = True
+        for line in proc.stdout:
+            if first:  # the watch reports the current selection when it starts
+                first = False
+                continue
+            self.events.put(line.strip() or "data")
+
+    def stop(self):
+        if self.proc is not None:
+            self.proc.terminate()
+            self.proc = None
+
+
+class _X11Watch:
+    def __init__(self, events):
+        self.events = events
+        self._stop = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._run, name="selection-watch", daemon=True).start()
+
+    def _run(self):
+        import select
+        from Xlib import X, display
+        from Xlib.ext import xfixes
+        d = display.Display()
+        d.xfixes_query_version()
+        d.xfixes_select_selection_input(d.screen().root, d.get_atom("PRIMARY"),
+                                        xfixes.XFixesSetSelectionOwnerNotifyMask)
+        d.flush()
+        while not self._stop.is_set():
+            if not d.pending_events() and not select.select([d.fileno()], [], [], 0.5)[0]:
+                continue
+            while d.pending_events():
+                event = d.next_event()
+                if event.type == d.extension_event.SetSelectionOwnerNotify:
+                    self.events.put("clear" if event.owner == X.NONE else "data")
+        d.close()
+
+    def stop(self):
+        self._stop.set()
+
+
+class _WindowsWatch:
+    """Copying text changes the clipboard sequence number (polled from the Tk thread)."""
+
+    def __init__(self, events):
+        import ctypes
+        self.events = events
+        self._user32 = ctypes.WinDLL("user32")
+        self._last = None
+        self.ignore_until = 0.0
+
+    def start(self):
+        self._last = self._user32.GetClipboardSequenceNumber()
+
+    def poll(self):
+        number = self._user32.GetClipboardSequenceNumber()
+        if number != self._last:
+            self._last = number
+            if time.monotonic() >= self.ignore_until:
+                self.events.put("data")
+
+    def stop(self):
+        pass
+
+
+# --------------------------------------------------------------------------- #
+# Pointer position on KDE Wayland (KWin script -> D-Bus call back to us)
+# --------------------------------------------------------------------------- #
+class _KWinPointer:
+    INTERFACE = "dev.freehour.ToggleKeysNotifier.Pointer"
+    PATH = "/dev/freehour/ToggleKeysNotifier/Pointer"
+    XML = f"""<node><interface name="{INTERFACE}">
+      <method name="Report"><arg type="i" name="x" direction="in"/><arg type="i" name="y" direction="in"/></method>
+    </interface></node>"""
+
+    def __init__(self):
+        from gi.repository import Gio, GLib
+        self.Gio, self.GLib = Gio, GLib
+        self._answer = queue.Queue()
+        self._ready = threading.Event()
+        self._conn = None
+        self.plugin = f"tkn_pointer_{os.getpid()}"
+        threading.Thread(target=self._serve, name="kwin-pointer", daemon=True).start()
+        if not self._ready.wait(2) or self._conn is None:
+            raise RuntimeError("could not connect to the session bus")
+        if not self._kwin_running():
+            raise RuntimeError("KWin is not running")
+
+    def _serve(self):
+        Gio, GLib = self.Gio, self.GLib
+        context = GLib.MainContext.new()
+        context.push_thread_default()
+        try:
+            # A private connection, so its messages are handled in this thread's main loop.
+            address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None)
+            flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+            conn = Gio.DBusConnection.new_for_address_sync(address, flags, None, None)
+            info = Gio.DBusNodeInfo.new_for_xml(self.XML).interfaces[0]
+            conn.register_object(self.PATH, info, self._on_call, None, None)
+            self._conn = conn
+        except Exception as e:
+            app_config.log("selection button: no D-Bus for the pointer position:", e)
+        self._ready.set()
+        if self._conn is not None:
+            GLib.MainLoop.new(context, False).run()
+
+    def _on_call(self, conn, sender, path, interface, method, params, invocation):
+        if method == "Report":
+            self._answer.put(tuple(params.unpack()))
+        invocation.return_value(None)
+
+    def _call(self, path, interface, method, args=None, reply=None):
+        GLib = self.GLib
+        result = self._conn.call_sync("org.kde.KWin", path, interface, method, args,
+                                      GLib.VariantType.new(reply) if reply else None,
+                                      self.Gio.DBusCallFlags.NONE, 2000, None)
+        return result.unpack() if result is not None else None
+
+    def _kwin_running(self):
+        try:
+            self._call("/Scripting", "org.kde.kwin.Scripting", "isScriptLoaded",
+                       self.GLib.Variant("(s)", (self.plugin,)), "(b)")
+            return True
+        except Exception:
+            return False
+
+    def query(self):
+        """(x, y) of the pointer, or None."""
+        GLib = self.GLib
+        while not self._answer.empty():
+            self._answer.get_nowait()
+        script = (f'callDBus("{self._conn.get_unique_name()}", "{self.PATH}", "{self.INTERFACE}", "Report", '
+                  "workspace.cursorPos.x, workspace.cursorPos.y);\n")
+        fd, path = tempfile.mkstemp(prefix="tkn-pointer-", suffix=".js")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(script)
+            scripting = ("/Scripting", "org.kde.kwin.Scripting")
+            self._call(*scripting, "unloadScript", GLib.Variant("(s)", (self.plugin,)), "(b)")
+            (script_id,) = self._call(*scripting, "loadScript", GLib.Variant("(ss)", (path, self.plugin)), "(i)")
+            if script_id < 0:
+                return None
+            self._call(f"/Scripting/Script{script_id}", "org.kde.kwin.Script", "run")
+            try:
+                return self._answer.get(timeout=POINTER_TIMEOUT)
+            except queue.Empty:
+                return None
+            finally:
+                self._call(*scripting, "unloadScript", GLib.Variant("(s)", (self.plugin,)), "(b)")
+        except Exception as e:
+            app_config.log("selection button: could not get the pointer position:", e)
+            return None
+        finally:
+            os.unlink(path)
+
+
+# --------------------------------------------------------------------------- #
+# The button (Tk main thread)
+# --------------------------------------------------------------------------- #
+class SelectionButton:
+    def __init__(self, root, theme, on_click):
+        """root: the notifier's Tk root; theme: () -> colours; on_click: starts the translator."""
+        self.root = root
+        self.theme = theme
+        self.on_click = on_click
+        self.events = queue.Queue()
+        self.pointers = queue.Queue()
+        self.running = False
+        self._watch = None
+        self._kwin = None
+        self._window = None
+        self._debounce_job = None
+        self._hide_job = None
+        self._hovered = False
+        self._query_id = 0
+        self._cleared_at = 0.0
+
+    # ---- lifecycle -----------------------------------------------------
+    def start(self):
+        if self.running:
+            return True
+        try:
+            if platform.system() == "Windows":
+                self._watch = _WindowsWatch(self.events)
+            elif _wayland():
+                self._watch = _WaylandWatch(self.events)
+                try:
+                    self._kwin = _KWinPointer()
+                except Exception as e:  # not KDE: the button appears where the popups appear
+                    app_config.log("selection button: pointer position not available:", e)
+                    self._kwin = None
+            else:
+                self._watch = _X11Watch(self.events)
+            self._watch.start()
+        except Exception as e:
+            app_config.log("selection button not available:", e)
+            self._watch = None
+            return False
+        self.running = True
+        return True
+
+    def stop(self):
+        if self._watch is not None:
+            self._watch.stop()
+        self._watch = None
+        self.running = False
+        self.hide()
+
+    # ---- called every few ms from the notifier's poll loop --------------
+    def poll(self):
+        if not self.running:
+            return
+        if isinstance(self._watch, _WindowsWatch):
+            self._watch.poll()
+        while not self.events.empty():
+            state = self.events.get_nowait()
+            if self._debounce_job is not None:
+                self.root.after_cancel(self._debounce_job)
+                self._debounce_job = None
+            if state == "data" and time.monotonic() - self._cleared_at > RESTORE_WINDOW:
+                self.hide()
+                self._debounce_job = self.root.after(DEBOUNCE_MS, self._selection_settled)
+            else:  # sensitive / nil / clear, or restored by a clipboard manager: no button
+                if state != "data":
+                    self._cleared_at = time.monotonic()
+                self.hide()
+        while not self.pointers.empty():
+            query_id, point = self.pointers.get_nowait()
+            if query_id == self._query_id:
+                self._show(point)
+
+    def _selection_settled(self):
+        self._debounce_job = None
+        self._query_id += 1
+        if self._kwin is not None:
+            query_id = self._query_id
+            threading.Thread(target=lambda: self.pointers.put((query_id, self._kwin.query())),
+                             name="kwin-pointer-query", daemon=True).start()
+        elif _wayland():
+            self._show(None)  # pointer unknown on this desktop
+        else:
+            self._show(self.root.winfo_pointerxy())
+
+    # ---- window ----------------------------------------------------------
+    def _create(self):
+        colours = self.theme()
+        window = ctk.CTkToplevel(self.root)
+        window.withdraw()
+        window.overrideredirect(True)          # no frame and no keyboard focus
+        window.attributes("-topmost", True)
+        window.configure(fg_color=colours["bg"])
+        button = ctk.CTkButton(window, text="Translate", width=86, height=28, corner_radius=8,
+                               fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="white",
+                               font=ctk.CTkFont(size=13, weight="bold"), command=self._clicked)
+        button.pack(padx=3, pady=3)
+        for widget in (window, button):
+            widget.bind("<Enter>", lambda _e: setattr(self, "_hovered", True), add="+")
+            widget.bind("<Leave>", lambda _e: setattr(self, "_hovered", False), add="+")
+        self._window = window
+        self._theme_bg = colours["bg"]
+
+    def _show(self, point):
+        if not self.running:
+            return
+        if self._window is not None and self._theme_bg != self.theme()["bg"]:
+            self._window.destroy()  # theme changed: rebuild
+            self._window = None
+        if self._window is None:
+            self._create()
+        window = self._window
+        window.update_idletasks()
+        width, height = window.winfo_reqwidth(), window.winfo_reqheight()
+        monitors = position.list_monitors()
+        if point is not None:
+            x, y = point[0] + OFFSET[0], point[1] + OFFSET[1]
+            monitor = next((m for m in monitors if m.x <= point[0] < m.x + m.width
+                            and m.y <= point[1] < m.y + m.height), None)
+        else:  # bottom centre of the primary monitor, above where the key popups appear
+            monitor = position.primary_monitor(monitors)
+            x = y = 0
+            if monitor is not None:
+                x = monitor.x + (monitor.width - width) // 2
+                y = monitor.y + monitor.height - position.DEFAULT_BOTTOM_MARGIN - height - 10
+        if monitor is not None:
+            x = max(monitor.x, min(monitor.x + monitor.width - width, x))
+            y = max(monitor.y, min(monitor.y + monitor.height - height, y))
+        window.geometry(f"+{int(x)}+{int(y)}")
+        window.deiconify()
+        window.lift()
+        self._schedule_hide(SHOW_MS)
+
+    def _schedule_hide(self, ms):
+        if self._hide_job is not None:
+            self.root.after_cancel(self._hide_job)
+        self._hide_job = self.root.after(ms, self._hide_when_idle)
+
+    def _hide_when_idle(self):
+        self._hide_job = None
+        if self._hovered:
+            self._hide_job = self.root.after(1000, self._hide_when_idle)
+            return
+        self.hide()
+
+    def hide(self):
+        if self._hide_job is not None:
+            self.root.after_cancel(self._hide_job)
+            self._hide_job = None
+        if self._window is not None:
+            self._window.withdraw()
+        self._hovered = False
+
+    def _clicked(self):
+        self.hide()
+        if isinstance(self._watch, _WindowsWatch):
+            # the translation is copied to the clipboard: that is not a new selection
+            self._watch.ignore_until = time.monotonic() + IGNORE_AFTER_CLICK
+        self.on_click()

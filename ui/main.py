@@ -42,6 +42,8 @@ class uiCreate(ctk.CTk):
         self._imageCache = {}
         self._lockWatcher = None
         self._tray = Tray()
+        # "Translate" button next to selected text (off by default; see ui/selection_button.py)
+        self._selection = None
         self._polls = 0
         # One popup window per selected screen; this window is the first, more are added as needed.
         self._windows = [self]
@@ -76,6 +78,11 @@ class uiCreate(ctk.CTk):
             app_config.log("could not read the lock key state:", e)
         if self._handleTray():
             return  # quitting
+        if self._selection is not None:
+            try:
+                self._selection.poll()
+            except Exception as e:
+                app_config.log("selection button:", e)
         self.after(LOCK_POLL_MS, self._pollLockStates)
 
     # ------------------------------------------------------------------ #
@@ -89,6 +96,7 @@ class uiCreate(ctk.CTk):
                 self._tray.start()
             elif not wanted and self._tray.running:
                 self._tray.stop()
+            self._syncSelectionButton()
         self._polls += 1
         while not self._tray.actions.empty():
             action = self._tray.actions.get_nowait()
@@ -101,10 +109,27 @@ class uiCreate(ctk.CTk):
                 return True
         return False
 
+    def _syncSelectionButton(self):
+        """Follow the "selection_button" setting (started only when switched on)."""
+        wanted = bool(self.settings_watcher.get().get("selection_button", False))
+        running = self._selection is not None and self._selection.running
+        if wanted and not running and not getattr(self, "_selectionFailed", False):
+            from ui.selection_button import SelectionButton
+            if self._selection is None:
+                self._selection = SelectionButton(self, self.theme, open_translate)
+            if not self._selection.start():
+                self._selectionFailed = True  # logged; not retried every second
+        elif not wanted:
+            self._selectionFailed = False
+            if running:
+                self._selection.stop()
+
     def quitApp(self):
         """Quit the notifier (tray "Quit"). With the systemd service it stays stopped until the
         next login, since a clean exit is not restarted."""
         self._tray.stop()
+        if self._selection is not None:
+            self._selection.stop()
         self.destroy()
 
     def showFrame(self, key=None, state=None):

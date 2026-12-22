@@ -2,6 +2,7 @@ import copy
 import os
 import platform
 import subprocess
+import threading
 import tkinter
 
 import customtkinter as ctk
@@ -221,7 +222,40 @@ class SettingsTab(ctk.CTkFrame):
                                 "to Google Translate, or to MyMemory when Google refuses. "
                                 f"Command for the shortcut: {command}",
                      font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
-                     wraplength=CANVAS_WIDTH).grid(row=15, column=0, padx=20, pady=(8, 20), sticky="w")
+                     wraplength=CANVAS_WIDTH).grid(row=16, column=0, padx=20, pady=(8, 20), sticky="w")
+
+        # "Translate" button next to selected text; whether it works here is checked in the
+        # background (it takes a moment on Wayland).
+        selection = ctk.CTkFrame(self, fg_color="transparent")
+        selection.grid(row=15, column=0, padx=20, pady=(10, 0), sticky="ew")
+        self.selection_var = ctk.BooleanVar(value=self.settings["selection_button"])
+        text = ("Show a Translate button when text is copied" if platform.system() == "Windows"
+                else "Show a Translate button next to selected text")
+        self.selection_switch = ctk.CTkSwitch(selection, text=text, variable=self.selection_var, state="disabled",
+                                              command=lambda: self._update_settings(
+                                                  selection_button=bool(self.selection_var.get())))
+        self.selection_switch.grid(row=0, column=0, sticky="w")
+        self.selection_note = ctk.CTkLabel(selection, text="checking...", font=ctk.CTkFont(size=11),
+                                           text_color=COLOR_DIM_TEXT)
+        self.selection_note.grid(row=0, column=1, padx=(12, 0), sticky="w")
+        self._selection_support = None
+        threading.Thread(target=self._check_selection_support, daemon=True).start()
+        self.after(200, self._show_selection_support)
+
+    def _check_selection_support(self):
+        from ui import selection_button
+        self._selection_support = selection_button.support()
+
+    def _show_selection_support(self):
+        if self._selection_support is None:
+            self.after(200, self._show_selection_support)
+            return
+        supported, reason = self._selection_support
+        if supported:
+            self.selection_switch.configure(state="normal")
+            self.selection_note.configure(text="")
+        else:
+            self.selection_note.configure(text=f"Not available: {reason}.")
 
     # ------------------------------------------------------------------ #
     # State helpers

@@ -41,7 +41,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
   1. **About → Check for updates** tells you when a new version exists, with a button to download it.
   2. To update, choose **Quit** from the notifier's tray icon.
   3. Replace both `.exe` files with the new ones, then start the notifier again.
-- **Translate selection:** `Toggle Keys Notifier Translate.exe` translates the **copied** text, since Windows has no "selected text" like Linux. Copy the text (Ctrl+C), then run it. To give it a hotkey, create a shortcut to it: right-click → **Show more options → Send to → Desktop (create shortcut)**. Then open the shortcut's **Properties** and set **Shortcut key**, for example Ctrl+Alt+T.
+- **Translate selection:** `Toggle Keys Notifier Translate.exe` translates the **copied** text, since Windows has no "selected text" like Linux. Copy the text (Ctrl+C), then run it. With **Show a Translate button when text is copied** turned on in the menu, a **Translate** button appears at the mouse pointer each time you copy text. To give the program a hotkey instead, create a shortcut to it: right-click → **Show more options → Send to → Desktop (create shortcut)**. Then open the shortcut's **Properties** and set **Shortcut key**, for example Ctrl+Alt+T.
 - **Stopping the notifier:** right-click its tray icon and choose **Quit**. The tray menu also has **Open menu**. Starting it twice is harmless; the second copy exits straight away.
 
 ## Building the .exe files yourself
@@ -237,6 +237,11 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
 - **Languages:** text is translated to the **Translate to** language (default English). Text that's already in that language goes to the second language (default Turkish), so one shortcut covers TR → EN and EN → TR. The **→ XX** button in the box translates to the other language. Choose both languages in the menu's **Translate selection** section.
 - **Never in the way:** the box never takes the keyboard focus, so you can keep typing in your window. It closes by itself after a few seconds, but stays while the mouse is over it.
 - **Also from the tray:** the tray icon's menu has **Translate selection**.
+- **Translate button (optional):** turn on **Show a Translate button next to selected text** in the menu. A small **Translate** button then appears next to the mouse pointer whenever you select text; click it instead of pressing the shortcut. It never takes the focus and disappears after 4 seconds.
+  - It's placed at the **mouse pointer**, because no program can know where another program's selected text is. When you select with the mouse, that's the end of the selection.
+  - The app is only told *that* something was selected. It reads the text only when you click the button.
+  - It doesn't appear for selections that password managers mark as sensitive, or when a clipboard manager just puts an old selection back.
+  - **Works on:** KDE Plasma (the pointer position comes from KWin) and other X11 desktops. On Sway, Hyprland and other wlroots desktops the button appears above the popup position, since they don't tell apps where the pointer is. GNOME on Wayland doesn't report selections at all, so there the switch is disabled and the shortcut is the way to go.
 
 **Setting up the shortcut** (the command is `toggle-keys-notifier-translate`):
 

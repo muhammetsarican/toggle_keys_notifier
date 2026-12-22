@@ -60,6 +60,8 @@ DEFAULT_SETTINGS = {
     # the text is already in the target language (codes from translator.LANGUAGES).
     "translate_to": "en",
     "translate_alt": "tr",
+    # Show a "Translate" button next to the mouse pointer when text is selected (copied on Windows).
+    "selection_button": False,
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,
     # Popup placement (see ui/position.py): monitors to show it on, "" = primary monitor.
