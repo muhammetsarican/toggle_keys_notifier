@@ -12,7 +12,7 @@ import customtkinter as ctk
 
 import app_config
 import translator
-from ui import active_screen, position
+from ui import active_screen, position, rounded
 from ui.main import THEMES
 
 BOX_WIDTH = 420
@@ -25,6 +25,7 @@ PER_CHAR_MS = 40
 MAX_SHOW_MS = 25000
 MESSAGE_SHOW_MS = 4000
 ACCENT = "#1f6aa5"
+ACCENT_HOVER = "#144870"
 ERROR_COLOUR = "#e06c6c"
 
 
@@ -50,23 +51,26 @@ class TranslateBox(ctk.CTk):
 
         self.grid_columnconfigure(0, weight=1)
         header = ctk.CTkFrame(self, fg_color=theme["bg"])
-        header.grid(row=0, column=0, padx=14, pady=(10, 0), sticky="ew")
+        header.grid(row=0, column=0, padx=16, pady=(12, 0), sticky="ew")
         header.grid_columnconfigure(0, weight=1)
-        self.header = ctk.CTkLabel(header, text="Translating...", anchor="w", text_color=theme["text"],
-                                   font=ctk.CTkFont(size=12, weight="bold"))
+        self.header = ctk.CTkLabel(header, text="TRANSLATING...", anchor="w", text_color=("gray40", "gray62"),
+                                   font=ctk.CTkFont(size=11, weight="bold"))
         self.header.grid(row=0, column=0, sticky="w")
-        self.swap_button = ctk.CTkButton(header, text="", width=70, height=24, fg_color=ACCENT,
-                                         command=self._on_swap)
-        ctk.CTkButton(header, text="✕", width=24, height=24, fg_color="transparent",
-                      text_color=theme["text"], hover_color=("gray75", "gray30"),
-                      command=self.destroy).grid(row=0, column=2, padx=(6, 0))
+        self.swap_button = ctk.CTkButton(header, text="", width=52, height=22, corner_radius=6,
+                                         fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="white",
+                                         font=ctk.CTkFont(size=11, weight="bold"), command=self._on_swap)
+        ctk.CTkButton(header, text="✕", width=22, height=22, corner_radius=6, fg_color="transparent",
+                      text_color=("gray40", "gray62"), hover_color=("gray80", "gray28"),
+                      font=ctk.CTkFont(size=12), command=self.destroy).grid(row=0, column=2, padx=(6, 0))
 
         self.result = ctk.CTkLabel(self, text="", justify="left", anchor="w", wraplength=TEXT_WIDTH,
-                                   text_color=theme["text"], font=ctk.CTkFont(size=15))
-        self.result.grid(row=1, column=0, padx=14, pady=(6, 0), sticky="ew")
+                                   text_color=theme["text"], font=ctk.CTkFont(size=16))
+        self.result.grid(row=1, column=0, padx=16, pady=(8, 10), sticky="ew")
+        self.divider = ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=("gray78", "gray30"))
+        self.divider.grid(row=2, column=0, padx=16, sticky="ew")
         self.footer = ctk.CTkLabel(self, text="", justify="left", anchor="w", wraplength=TEXT_WIDTH,
-                                   text_color=("gray35", "gray65"), font=ctk.CTkFont(size=11))
-        self.footer.grid(row=2, column=0, padx=14, pady=(6, 10), sticky="ew")
+                                   text_color=("gray40", "gray62"), font=ctk.CTkFont(size=11))
+        self.footer.grid(row=3, column=0, padx=16, pady=(8, 12), sticky="ew")
 
         for widget in (self, self.result, self.footer, self.header):
             widget.bind("<Enter>", lambda _e: self._set_hovered(True), add="+")
@@ -83,7 +87,7 @@ class TranslateBox(ctk.CTk):
     # Translation (network in a thread, results applied on the Tk thread)
     # ------------------------------------------------------------------ #
     def _start(self, target, alternative):
-        self.header.configure(text="Translating...")
+        self.header.configure(text="TRANSLATING...")
         self.swap_button.grid_remove()
         self.result.configure(text=self._preview(self.text), text_color=("gray35", "gray65"))
         self.footer.configure(text="")
@@ -110,14 +114,14 @@ class TranslateBox(ctk.CTk):
         _ok, translation, language, service = self._result
         self.language = language
         copied = translator.copy_to_clipboard(translation, self)
-        self.header.configure(text=f"Translated to {translator.LANGUAGES.get(language, language)}")
+        self.header.configure(text=f"TRANSLATED TO {translator.LANGUAGES.get(language, language).upper()}")
         other = self.alternative if language == self.target else self.target
         self.other = other
         self.swap_button.configure(text=f"→ {other.split('-')[0].upper()}")
         self.swap_button.grid(row=0, column=1, padx=(6, 0))
         self.result.configure(text=translation, text_color=self.colours["text"])
-        note = "Copied to the clipboard." if copied else "Copy it from here; no clipboard tool was found."
-        self.footer.configure(text=f"{note} Via {service}.  From the {self.source}: {self._preview(self.text)}")
+        note = "Copied to the clipboard" if copied else "Not copied (no clipboard tool found)"
+        self.footer.configure(text=f"{note} · {service}\n{self._preview(self.text)}")
         self._place()
         self._schedule_hide(min(MAX_SHOW_MS, BASE_SHOW_MS + PER_CHAR_MS * len(translation)))
 
@@ -137,9 +141,10 @@ class TranslateBox(ctk.CTk):
         return flat if len(flat) <= SOURCE_PREVIEW_CHARS else flat[:SOURCE_PREVIEW_CHARS - 1] + "…"
 
     def _show_message(self, message, error=False):
-        self.header.configure(text="Translate")
+        self.header.configure(text="TRANSLATE")
         self.swap_button.grid_remove()
         self.result.configure(text=message, text_color=ERROR_COLOUR if error else self.colours["text"])
+        self.divider.grid_remove()
         self.footer.grid_remove()
         self._place()
         self._schedule_hide(MESSAGE_SHOW_MS + (2000 if error else 0))
@@ -169,6 +174,7 @@ class TranslateBox(ctk.CTk):
             geometry += f"+{round(box_left)}+{round(box_top)}"
         self.geometry(geometry)
         self.deiconify()
+        rounded.round_corners(self)
         if platform.system() == "Windows":
             self.attributes("-topmost", True)
 

@@ -5,7 +5,7 @@ import os
 import platform
 import app_config
 import sound
-from ui import active_screen, position
+from ui import active_screen, position, rounded
 from ui.tray import OPEN_MENU, QUIT, TRANSLATE, Tray, open_menu, open_translate
 
 # How often the lock key state is checked (a few small file reads).
@@ -209,6 +209,7 @@ class uiCreate(ctk.CTk):
             window.geometry(size if origin is None else f"{size}+{origin[0]}+{origin[1]}")
             self._fill(window, content)
             window.deiconify()
+            rounded.round_corners(window)
         # Restart the hide timer, so a new notification is shown for the full duration.
         if self._hideJob is not None:
             self.after_cancel(self._hideJob)

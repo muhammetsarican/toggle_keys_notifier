@@ -28,7 +28,7 @@ import time
 import customtkinter as ctk
 
 import app_config
-from ui import position
+from ui import position, rounded
 
 DEBOUNCE_MS = 450          # wait until the selection stops changing (dragging)
 SHOW_MS = 4000             # hidden again after this long (not while the mouse is over it)
@@ -40,6 +40,7 @@ IGNORE_AFTER_CLICK = 15.0  # Windows: ignore clipboard changes (our own copy of 
 RESTORE_WINDOW = 0.3
 PROBE_SECONDS = 0.5
 ACCENT = "#1f6aa5"
+BUTTON_RADIUS = 8
 ACCENT_HOVER = "#144870"
 
 
@@ -353,11 +354,12 @@ class SelectionButton:
         window.withdraw()
         window.overrideredirect(True)          # no frame and no keyboard focus
         window.attributes("-topmost", True)
-        window.configure(fg_color=colours["bg"])
-        button = ctk.CTkButton(window, text="Translate", width=86, height=28, corner_radius=8,
-                               fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="white",
+        # The window is the button: same colour, and its corners are rounded like the button's.
+        window.configure(fg_color=ACCENT)
+        button = ctk.CTkButton(window, text="Translate", width=92, height=30, corner_radius=BUTTON_RADIUS,
+                               fg_color=ACCENT, hover_color=ACCENT_HOVER, bg_color=ACCENT, text_color="white",
                                font=ctk.CTkFont(size=13, weight="bold"), command=self._clicked)
-        button.pack(padx=3, pady=3)
+        button.pack()
         for widget in (window, button):
             widget.bind("<Enter>", lambda _e: setattr(self, "_hovered", True), add="+")
             widget.bind("<Leave>", lambda _e: setattr(self, "_hovered", False), add="+")
@@ -391,6 +393,7 @@ class SelectionButton:
             y = max(monitor.y, min(monitor.y + monitor.height - height, y))
         window.geometry(f"+{int(x)}+{int(y)}")
         window.deiconify()
+        rounded.round_corners(window, BUTTON_RADIUS)
         window.lift()
         self._schedule_hide(SHOW_MS)
 
