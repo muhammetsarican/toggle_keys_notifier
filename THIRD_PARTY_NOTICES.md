@@ -31,6 +31,13 @@ The font itself is not included, only an image made with it.
 | pystray (tray icon) | LGPL-3.0 | <https://github.com/moses-palmer/pystray> |
 | six (used by pystray) | MIT | <https://github.com/benjaminp/six> |
 | python-xlib (used by pystray, Linux only) | LGPL-2.1-or-later | <https://github.com/python-xlib/python-xlib> |
+| deep-translator (Translate selection) | MIT | <https://github.com/nidhaloff/deep-translator> |
+| requests (used by deep-translator) | Apache-2.0 | <https://github.com/psf/requests> |
+| urllib3, charset-normalizer (used by requests) | MIT | <https://github.com/urllib3/urllib3>, <https://github.com/jawah/charset_normalizer> |
+| idna (used by requests) | BSD-3-Clause | <https://github.com/kjd/idna> |
+| certifi (used by requests) | MPL-2.0 | <https://github.com/certifi/python-certifi> |
+| beautifulsoup4, soupsieve (used by deep-translator) | MIT | <https://www.crummy.com/software/BeautifulSoup/>, <https://github.com/facelessuser/soupsieve> |
+| typing-extensions (used by beautifulsoup4) | PSF-2.0 | <https://github.com/python/typing_extensions> |
 
 The app also uses Python, Tk, PyGObject and the AyatanaAppIndicator library (for the tray
 icon) from your Linux distribution.

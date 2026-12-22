@@ -45,12 +45,14 @@ To try a full install: `./install.sh` (Linux). To build the Windows `.exe` files
 | `menu.py`, `ui/menu_window.py`, `ui/settings_tab.py`, `ui/about_tab.py` | The menu window |
 | `app_config.py` | Settings, paths, version |
 | `autostart.py`, `sound.py` | Start at login, sounds |
+| `translate.py`, `translator.py`, `ui/translate_window.py` | Translate selection (shortcut, services, result box) |
 | `updater.py`, `install.sh` | Linux install and automatic updates (checksum-verified) |
 | `build_windows.ps1`, `.github/workflows/release.yml` | Windows build and releases |
 
 ## Guidelines
 
-- **Only read the lock key state.** The notifier must never read key presses or send anything
+- **Only read the lock key state.** No part of the app may read key presses (that includes the
+  translator: it only reads the selection or clipboard when its shortcut is pressed) or send anything
   to the keyboard. This is the app's main promise to its users.
 - **Keep Linux and Windows working.** Put system-specific code behind
   `platform.system()` checks, like the existing code does.

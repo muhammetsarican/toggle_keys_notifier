@@ -26,6 +26,7 @@ LICENSE = "MIT"
 # Names of the Windows programs (made by build_windows.ps1).
 WINDOWS_NOTIFIER_EXE = "Toggle Keys Notifier.exe"
 WINDOWS_MENU_EXE = "Toggle Keys Notifier Menu.exe"
+WINDOWS_TRANSLATE_EXE = "Toggle Keys Notifier Translate.exe"
 VERSION_FILE = os.path.join(APP_DIR, "VERSION")
 INSTALL_CONF = os.path.join(APP_DIR, "install.conf")
 # Written by install.sh when it replaces an older version; holds that old version.
@@ -55,6 +56,10 @@ DEFAULT_SETTINGS = {
     "play_sound": False,
     # Show the notifier's tray icon (with "Open menu" and "Quit").
     "tray_icon": True,
+    # Translate selection (translate.py): target language, and the language used instead when
+    # the text is already in the target language (codes from translator.LANGUAGES).
+    "translate_to": "en",
+    "translate_alt": "tr",
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,
     # Popup placement (see ui/position.py): monitors to show it on, "" = primary monitor.

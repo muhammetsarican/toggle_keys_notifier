@@ -10,6 +10,7 @@ from PIL import Image
 import app_config
 import autostart
 import sound
+import translator
 from ui import tray
 from ui import active_screen, position
 from ui.main import THEMES as POPUP_THEMES
@@ -192,11 +193,35 @@ class SettingsTab(ctk.CTkFrame):
         self.readout.grid(row=0, column=4, padx=(20, 0))
 
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=12, column=0, padx=20, pady=(16, 20), sticky="ew")
+        buttons.grid(row=12, column=0, padx=20, pady=(16, 8), sticky="ew")
         buttons.grid_columnconfigure(0, weight=1)
         ctk.CTkButton(buttons, text="Reset", width=90, fg_color=("gray60", "gray30"), hover_color=("gray50", "gray40"),
                       command=self._on_reset).grid(row=0, column=1, padx=(0, 10))
         ctk.CTkButton(buttons, text="Test", width=90, command=self._on_test).grid(row=0, column=2)
+
+        self._build_translate_section()
+
+    def _build_translate_section(self):
+        """Languages of "Translate selection" (translate.py, run with a keyboard shortcut)."""
+        self._section_title("Translate selection", 13, top=4)
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.grid(row=14, column=0, padx=20, sticky="ew")
+        names = list(translator.LANGUAGES.values())
+        code_of = {name: code for code, name in translator.LANGUAGES.items()}
+        for column, (label, key) in enumerate((("Translate to", "translate_to"),
+                                               ("If already in it, to", "translate_alt"))):
+            ctk.CTkLabel(row, text=label).grid(row=0, column=column * 2, padx=(0 if column == 0 else 24, 8))
+            menu = ctk.CTkOptionMenu(row, values=names, width=170, dynamic_resizing=False,
+                                     command=lambda name, k=key: self._update_settings(**{k: code_of[name]}))
+            menu.set(translator.LANGUAGES.get(self.settings[key], self.settings[key]))
+            menu.grid(row=0, column=column * 2 + 1)
+        command = " ".join(f'"{part}"' if " " in part else part for part in tray.translate_command())
+        ctk.CTkLabel(self, text="Select (or copy) text and press your keyboard shortcut for it: the translation is "
+                                "shown and copied to the clipboard. Nothing is read while you type. The text is sent "
+                                "to Google Translate, or to MyMemory when Google refuses. "
+                                f"Command for the shortcut: {command}",
+                     font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
+                     wraplength=CANVAS_WIDTH).grid(row=15, column=0, padx=20, pady=(8, 20), sticky="w")
 
     # ------------------------------------------------------------------ #
     # State helpers

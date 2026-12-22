@@ -7,6 +7,7 @@
   Result (in dist\):
       Toggle Keys Notifier.exe        the notifier (start this; add it to "Start at login" in the menu)
       Toggle Keys Notifier Menu.exe   the menu (Settings / About)
+      Toggle Keys Notifier Translate.exe   translates the copied text (give its shortcut a hotkey)
       toggle-keys-notifier-windows-<version>.zip   both programs + license files, ready to publish
 
   Needs Python 3.9+ from python.org (with "tcl/tk" selected, the default).
@@ -37,7 +38,7 @@ $py = (Resolve-Path "$venv\Scripts\python.exe").Path
 Invoke-Checked $py @("-m", "pip", "install", "--disable-pip-version-check", "--quiet", "--upgrade", "pip")
 Invoke-Checked $py @("-m", "pip", "install", "--disable-pip-version-check", "--quiet", "-r", "requirements.txt", "pyinstaller")
 
-# 2. Two programs: the notifier (main.py) and the menu (menu.py)
+# 2. Three programs: the notifier (main.py), the menu (menu.py) and the translator (translate.py)
 $common = @(
     "--noconfirm", "--clean", "--onefile", "--noconsole",
     "--icon", "icons\keyboard.ico",
@@ -52,6 +53,7 @@ $common = @(
 )
 Invoke-Checked $py (@("-m", "PyInstaller") + $common + @("--name", "Toggle Keys Notifier", "main.py"))
 Invoke-Checked $py (@("-m", "PyInstaller") + $common + @("--name", "Toggle Keys Notifier Menu", "menu.py"))
+Invoke-Checked $py (@("-m", "PyInstaller") + $common + @("--name", "Toggle Keys Notifier Translate", "translate.py"))
 
 # 3. License files of everything bundled into the .exe files (their licenses require this)
 $licenses = "dist\licenses"
@@ -65,7 +67,7 @@ if (Test-Path "$basePrefix\LICENSE.txt") {
     Copy-Item "$basePrefix\LICENSE.txt" "$licenses\python-LICENSE.txt"
 }
 $sitePackages = (& $py -c "import sysconfig; print(sysconfig.get_paths()['purelib'])").Trim()
-foreach ($package in @("customtkinter", "pillow", "screeninfo", "darkdetect", "packaging", "pystray", "six", "pyinstaller")) {
+foreach ($package in @("customtkinter", "pillow", "screeninfo", "darkdetect", "packaging", "pystray", "six", "deep_translator", "requests", "urllib3", "idna", "charset_normalizer", "certifi", "beautifulsoup4", "soupsieve", "typing_extensions", "pyinstaller")) {
     $distInfo = Get-ChildItem $sitePackages -Directory -Filter "*.dist-info" |
         Where-Object { $_.Name -like "$package-*" } | Select-Object -First 1
     if ($null -eq $distInfo) { Write-Warning "No metadata found for $package"; continue }
@@ -82,6 +84,7 @@ Remove-Item $zip -ErrorAction SilentlyContinue
 Compress-Archive -DestinationPath $zip -Path @(
     "dist\Toggle Keys Notifier.exe",
     "dist\Toggle Keys Notifier Menu.exe",
+    "dist\Toggle Keys Notifier Translate.exe",
     $licenses
 )
 Write-Host "==> Done: $zip"

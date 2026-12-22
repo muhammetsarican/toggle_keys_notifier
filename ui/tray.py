@@ -19,6 +19,7 @@ import threading
 import app_config
 
 OPEN_MENU = "open_menu"
+TRANSLATE = "translate"
 QUIT = "quit"
 
 
@@ -38,28 +39,46 @@ def is_supported():
         return False
 
 
-def menu_command():
-    """Command that opens the menu (Settings / About) window."""
+def _app_command(launcher_name, exe_name, script):
+    """Command that starts one of the app's programs."""
     if app_config.IS_FROZEN:
-        # Windows build: the menu .exe sits next to the notifier .exe
-        return [os.path.join(os.path.dirname(sys.executable), app_config.WINDOWS_MENU_EXE)]
-    launcher = os.path.join(app_config.APP_DIR, "toggle-keys-notifier-menu")  # made by install.sh
+        # Windows build: the programs sit next to each other
+        return [os.path.join(os.path.dirname(sys.executable), exe_name)]
+    launcher = os.path.join(app_config.APP_DIR, launcher_name)  # made by install.sh
     if os.path.isfile(launcher) and os.access(launcher, os.X_OK):
         return [launcher]
-    return [sys.executable, os.path.join(app_config.APP_DIR, "menu.py")]
+    return [sys.executable, os.path.join(app_config.APP_DIR, script)]
+
+
+def menu_command():
+    """Command that opens the menu (Settings / About) window."""
+    return _app_command("toggle-keys-notifier-menu", app_config.WINDOWS_MENU_EXE, "menu.py")
+
+
+def translate_command():
+    """Command that translates the selected text (translate.py)."""
+    return _app_command("toggle-keys-notifier-translate", app_config.WINDOWS_TRANSLATE_EXE, "translate.py")
+
+
+def _start(cmd, what):
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        app_config.log(f"could not {what}:", e)
 
 
 def open_menu():
-    try:
-        subprocess.Popen(menu_command(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError as e:
-        app_config.log("could not open the menu:", e)
+    _start(menu_command(), "open the menu")
+
+
+def open_translate():
+    _start(translate_command(), "start the translator")
 
 
 class Tray:
     def __init__(self):
-        self.actions = queue.Queue()   # OPEN_MENU / QUIT, read by the Tk main thread
+        self.actions = queue.Queue()   # OPEN_MENU / TRANSLATE / QUIT, read by the Tk main thread
         self._icon = None
 
     @property
@@ -75,6 +94,7 @@ class Tray:
             image = Image.open(os.path.join(app_config.APP_DIR, "icons", "final", "light", "default.png"))
             menu = pystray.Menu(
                 pystray.MenuItem("Open menu", lambda icon, item: self.actions.put(OPEN_MENU), default=True),
+                pystray.MenuItem("Translate selection", lambda icon, item: self.actions.put(TRANSLATE)),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Quit", lambda icon, item: self.actions.put(QUIT)),
             )

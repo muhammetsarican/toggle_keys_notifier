@@ -13,7 +13,8 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 - Runs on **Linux** (installer script) and **Windows** (`.exe` files)
 - **Only reads the key state**: it watches the keyboard lights (LEDs) and never reads your key presses or touches the keyboard, and it runs as your normal user
 - **Dark** and **light** theme, **Start at login** and an optional **sound** when a key is turned on or off, in the menu
-- **Tray icon** with **Open menu** and **Quit**
+- **Tray icon** with **Open menu**, **Translate selection** and **Quit**
+- **Translate selection**: select text anywhere, press your shortcut, and the translation (for example Turkish ⇄ English) appears in a box and is copied to the clipboard. Nothing is read while you type
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
@@ -23,9 +24,10 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 ## Installation
 
 1. Download `toggle-keys-notifier-windows-<version>.zip` from the [latest release](https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest).
-2. Extract it to a folder that will stay put, for example `%LOCALAPPDATA%\Programs\Toggle Keys Notifier`. Keep the two programs in the same folder:
+2. Extract it to a folder that will stay put, for example `%LOCALAPPDATA%\Programs\Toggle Keys Notifier`. Keep the three programs in the same folder:
    - `Toggle Keys Notifier.exe`: the notifier (shows the popups).
    - `Toggle Keys Notifier Menu.exe`: the menu (Settings / About).
+   - `Toggle Keys Notifier Translate.exe`: translates the copied text (see below).
 3. Run `Toggle Keys Notifier.exe`. If Windows SmartScreen says it "protected your PC", choose **More info → Run anyway**. The programs aren't code-signed.
 4. Open `Toggle Keys Notifier Menu.exe` and turn on **Start at login** in the General section, so the notifier starts every time you log in.
 
@@ -39,6 +41,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
   1. **About → Check for updates** tells you when a new version exists, with a button to download it.
   2. To update, choose **Quit** from the notifier's tray icon.
   3. Replace both `.exe` files with the new ones, then start the notifier again.
+- **Translate selection:** `Toggle Keys Notifier Translate.exe` translates the **copied** text, since Windows has no "selected text" like Linux. Copy the text (Ctrl+C), then run it. To give it a hotkey, create a shortcut to it: right-click → **Show more options → Send to → Desktop (create shortcut)**. Then open the shortcut's **Properties** and set **Shortcut key**, for example Ctrl+Alt+T.
 - **Stopping the notifier:** right-click its tray icon and choose **Quit**. The tray menu also has **Open menu**. Starting it twice is harmless; the second copy exits straight away.
 
 ## Building the .exe files yourself
@@ -225,6 +228,26 @@ The About tab shows:
 - links to the website ([togglekeys.freehour.dev](https://togglekeys.freehour.dev)), the GitHub page, feedback email and license.
 
 **Check for updates** looks up the latest version on GitHub. If a newer one exists, it shows the `install.sh --update` command, with a **Copy** button. Updates also install automatically (see below).
+
+## Translate selection
+
+Select some text in any program, press your keyboard shortcut, and a box shows its translation where the key popups appear. The translation is also **copied to the clipboard**, ready to paste with Ctrl+V.
+
+- **The text:** the selection, meaning text highlighted with the mouse. When nothing is selected, the clipboard is used. Run `toggle-keys-notifier-translate --clipboard` to always use the clipboard.
+- **Languages:** text is translated to the **Translate to** language (default English). Text that's already in that language goes to the second language (default Turkish), so one shortcut covers TR → EN and EN → TR. The **→ XX** button in the box translates to the other language. Choose both languages in the menu's **Translate selection** section.
+- **Never in the way:** the box never takes the keyboard focus, so you can keep typing in your window. It closes by itself after a few seconds, but stays while the mouse is over it.
+- **Also from the tray:** the tray icon's menu has **Translate selection**.
+
+**Setting up the shortcut** (the command is `toggle-keys-notifier-translate`):
+
+- **KDE Plasma:** System Settings → **Keyboard → Shortcuts → Add New → Application**. Choose **Toggle Keys Notifier: Translate selection** and set a shortcut, for example Meta+T.
+- **GNOME:** Settings → **Keyboard → Keyboard Shortcuts → View and Customise → Custom Shortcuts → +**. Use `toggle-keys-notifier-translate` as the command.
+- **Xfce, Cinnamon and others:** add a custom keyboard shortcut with the same command.
+
+**Privacy:**
+- Nothing you type is read or recorded. The app only reads the selection or clipboard at the moment you press the shortcut.
+- That text is sent to **Google Translate**, using [deep-translator](https://github.com/nidhaloff/deep-translator), free and without an API key. Google often refuses such keyless requests ("too many requests"), so the free [MyMemory](https://mymemory.translated.net) API is used then. MyMemory accepts up to 500 bytes per request and about 5000 characters a day without an account.
+- The box shows which service translated the text. Don't translate text you wouldn't want to send to these services.
 
 ## Updates (OTA)
 
