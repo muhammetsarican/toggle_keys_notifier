@@ -47,7 +47,6 @@ IGNORE_AFTER_CLICK = 15.0  # Windows: ignore clipboard changes (our own copy of 
 # Klipper does it within ~4 ms; a person's next selection (e.g. the second click of a
 # double-click in a browser, which first clears the selection) takes at least ~100 ms.
 RESTORE_WINDOW = 0.05
-LIMIT = translator.MAX_CHARS
 TOO_LONG = "#b3261e"
 TOO_LONG_HOVER = "#8c1d18"
 PROBE_SECONDS = 0.5
@@ -60,12 +59,13 @@ def _wayland():
     return platform.system() == "Linux" and bool(os.environ.get("WAYLAND_DISPLAY"))
 
 
-# Run by wl-paste for every selection change: prints "<state> <characters>". The text (on stdin)
-# is only read for state "data", counted like translator.get_text() does (stripped), and dropped.
+# Run by wl-paste for every selection change: prints "<state> <characters> <bytes>". The text (on
+# stdin) is only read for state "data", counted like translator.get_text() does (stripped), and
+# dropped.
 _COUNTER = ("import os,sys\n"
             "s=os.environ.get('CLIPBOARD_STATE','data')\n"
-            "n=len(sys.stdin.buffer.read().decode('utf-8','replace').strip()) if s=='data' else 0\n"
-            "print(s,n,flush=True)\n")
+            "t=sys.stdin.buffer.read().decode('utf-8','replace').strip() if s=='data' else ''\n"
+            "print(s,len(t),len(t.encode('utf-8')),flush=True)\n")
 
 
 def _watch_command():
@@ -73,7 +73,9 @@ def _watch_command():
 
 
 def _count(text):
-    return len((text or "").strip())
+    """(characters, UTF-8 bytes) of the text as it would be translated."""
+    text = (text or "").strip()
+    return len(text), len(text.encode("utf-8"))
 
 
 # --------------------------------------------------------------------------- #
@@ -135,7 +137,8 @@ class _WaylandWatch:
             parts = line.split()
             if not parts:
                 continue
-            count = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+            numbers = [int(p) for p in parts[1:3] if p.isdigit()]
+            count = tuple(numbers) if len(numbers) == 2 else None
             self.events.put((parts[0], count, time.monotonic()))
 
     def stop(self):
@@ -311,7 +314,7 @@ class SelectionButton:
         self._hovered = False
         self._query_id = 0
         self._cleared_at = 0.0
-        self._count = None   # characters in the selection (None: count when settled)
+        self._count = None   # (characters, bytes) of the selection (None: count when settled)
 
     # ---- lifecycle -----------------------------------------------------
     def start(self):
@@ -360,7 +363,7 @@ class SelectionButton:
                 self.hide()
             elif arrived - self._cleared_at <= RESTORE_WINDOW:
                 pass  # a clipboard manager put the old selection back: not a new selection
-            elif count == 0:  # only spaces, nothing to translate
+            elif count is not None and count[0] == 0:  # only spaces, nothing to translate
                 self.hide()
             else:
                 # Stays visible if it already is (browsers may report a selection twice); it is
@@ -381,7 +384,7 @@ class SelectionButton:
                 text = self._tk_text(clipboard=False)
             self._count = _count(text)
             del text
-            if self._count == 0:
+            if self._count[0] == 0:
                 self.hide()
                 return
         self._query_id += 1
@@ -453,13 +456,18 @@ class SelectionButton:
         self._schedule_hide(SHOW_MS)
 
     def _label(self):
-        """'Translate · 812/5000', or red 'Too long · 5005/5000' (clicking it does nothing)."""
-        count = self._count or 0
-        self.too_long = count > LIMIT
+        """'Translate · 812/5000', or red 'Too long · 5005/5000' (clicking it does nothing).
+
+        The limit is that of the service that will translate: Google's 5000 characters, or
+        MyMemory's 500 bytes while Google is refusing requests (then bytes are counted)."""
+        chars, size = self._count or (0, 0)
+        limit, unit = translator.current_limit()
+        count = size if unit == "bytes" else chars
+        self.too_long = count > limit
         if self.too_long:
-            text, colour, hover = f"Too long · {count}/{LIMIT}", TOO_LONG, TOO_LONG_HOVER
+            text, colour, hover = f"Too long · {count}/{limit}", TOO_LONG, TOO_LONG_HOVER
         else:
-            text, colour, hover = f"Translate · {count}/{LIMIT}", ACCENT, ACCENT_HOVER
+            text, colour, hover = f"Translate · {count}/{limit}", ACCENT, ACCENT_HOVER
         self._button.configure(text=text, fg_color=colour, hover_color=hover, bg_color=colour)
         self._window.configure(fg_color=colour)
 

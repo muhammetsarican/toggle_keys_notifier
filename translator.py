@@ -16,8 +16,11 @@ import os
 import platform
 import shutil
 import subprocess
+import time
 import urllib.parse
 import urllib.request
+
+import app_config
 
 # Google Translate refuses longer texts in one request.
 MAX_CHARS = 5000
@@ -28,6 +31,8 @@ HTTP_TIMEOUT = 15
 TOOL_TIMEOUT = 3
 GOOGLE = "Google Translate"
 MYMEMORY = "MyMemory"
+# When Google refuses a request, go straight to MyMemory for this long, then try Google again.
+GOOGLE_RETRY_SECONDS = 3600
 
 LANGUAGES = {
     "en": "English",
@@ -205,18 +210,42 @@ def _translate_with(service, text, target, alternative):
         return _mymemory(text, alternative), alternative
 
 
+def google_refused():
+    """True if Google refused a request within the last GOOGLE_RETRY_SECONDS (state.json)."""
+    refused_at = app_config.load_state().get("google_refused_at")
+    return isinstance(refused_at, (int, float)) and 0 <= time.time() - refused_at < GOOGLE_RETRY_SECONDS
+
+
+def current_limit():
+    """(limit, unit) of the service that will translate: Google 5000 characters, or MyMemory
+    500 bytes while Google is refusing requests."""
+    return (MYMEMORY_MAX_BYTES, "bytes") if google_refused() else (MAX_CHARS, "characters")
+
+
+def measure(text, unit):
+    return len(text.encode("utf-8")) if unit == "bytes" else len(text)
+
+
 def translate(text, target="en", alternative="tr"):
     """(translation, language it was translated to, service used).
 
     If the text is already in `target`, it is translated to `alternative` instead.
-    Google Translate is tried first, MyMemory when Google refuses. Raises TranslatorError.
+    Google Translate is tried first, MyMemory when Google refuses. While Google keeps refusing
+    (it was refused within the last hour), MyMemory is tried first. Raises TranslatorError.
     """
     if len(text) > MAX_CHARS:
         raise TranslatorError(f"The text is too long ({len(text)} characters; at most {MAX_CHARS}).")
     errors = []
-    for service in (GOOGLE, MYMEMORY):
+    order = (MYMEMORY, GOOGLE) if google_refused() else (GOOGLE, MYMEMORY)
+    for service in order:
         try:
-            return _translate_with(service, text, target, alternative) + (service,)
+            result = _translate_with(service, text, target, alternative) + (service,)
         except TranslatorError as e:
             errors.append(str(e))
+            if service == GOOGLE and "deep-translator package is missing" not in str(e):
+                app_config.update_state(google_refused_at=time.time())
+            continue
+        if service == GOOGLE and google_refused():
+            app_config.update_state(google_refused_at=None)  # Google works again
+        return result
     raise TranslatorError("Could not translate. " + "; ".join(errors))

@@ -91,6 +91,25 @@ def _version_tuple(value):
     return tuple(int(part) for part in re.findall(r"\d+", value))
 
 
+def load_state():
+    """state.json: app state that is not a setting (shared by the app's processes)."""
+    return _load_json(state_path())
+
+
+def update_state(**changes):
+    """Change values in state.json (None removes a value)."""
+    state = load_state()
+    for key, value in changes.items():
+        if value is None:
+            state.pop(key, None)
+        else:
+            state[key] = value
+    try:
+        _write_json(state_path(), state)
+    except OSError as e:
+        log("could not save state:", e)
+
+
 def updated_from_version():
     """The version this install was updated from, on the first start of a newer version;
     otherwise None. The last version that ran is remembered in state.json."""

@@ -242,7 +242,8 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
   - It shows how many characters are selected against the translation limit, for example **Translate · 812/5000**. Over the limit it turns red (**Too long · 5005/5000**) and clicking it does nothing.
     - To count, the app reads each selection when it's made. The text is counted in memory and dropped at once: it's never stored, logged or sent, and it's translated only when you click.
     - Empty and non-text selections (images, files) get no button.
-    - 5000 is Google's limit. When Google refuses and MyMemory is used instead, the limit is 500 bytes, roughly 250–500 characters.
+    - The limit is that of the service that will translate. Google allows **5000 characters**. When Google refuses requests, which happens often for keyless use, MyMemory translates instead and allows **500 bytes**. The button then counts bytes, for example **Translate · 40/500**; letters like ç, ğ, ş and ü take 2 bytes each.
+    - After Google refuses, translations go straight to MyMemory for an hour, then Google is tried again. This is remembered in `~/.config/toggle_keys_notifier/state.json`.
   - It doesn't appear for selections that password managers mark as sensitive, or when a clipboard manager just puts an old selection back.
   - **Works on:** KDE Plasma (the pointer position comes from KWin) and other X11 desktops. On Sway, Hyprland and other wlroots desktops the button appears above the popup position, since they don't tell apps where the pointer is. GNOME on Wayland doesn't report selections at all, so there the switch is disabled and the shortcut is the way to go.
 
@@ -254,7 +255,7 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
 
 **Privacy:**
 - Nothing you type is read or recorded. The app only reads the selection or clipboard at the moment you press the shortcut.
-- That text is sent to **Google Translate**, using [deep-translator](https://github.com/nidhaloff/deep-translator), free and without an API key. Google often refuses such keyless requests ("too many requests"), so the free [MyMemory](https://mymemory.translated.net) API is used then. MyMemory accepts up to 500 bytes per request and about 5000 characters a day without an account.
+- That text is sent to **Google Translate**, using [deep-translator](https://github.com/nidhaloff/deep-translator), free and without an API key. Google often refuses such keyless requests ("too many requests"), so the free [MyMemory](https://mymemory.translated.net) API is used then. After a refusal, MyMemory is used directly for an hour. MyMemory accepts up to 500 bytes per request and about 5000 characters a day without an account.
 - The box shows which service translated the text. Don't translate text you wouldn't want to send to these services.
 
 ## Updates (OTA)
