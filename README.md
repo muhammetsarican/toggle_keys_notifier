@@ -235,6 +235,7 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
 
 - **The text:** the selection, meaning text highlighted with the mouse. When nothing is selected, the clipboard is used. Run `toggle-keys-notifier-translate --clipboard` to always use the clipboard.
 - **Languages:** text is translated to the **Translate to** language (default English). Text that's already in that language goes to the second language (default Turkish), so one shortcut covers TR → EN and EN → TR. The **→ XX** button in the box translates to the other language. Choose both languages in the menu's **Translate selection** section.
+- **Look:** a rounded card in your theme's colours. On Linux it's drawn with GTK, so the corners are truly rounded, also on Wayland. On Windows it's rounded as well.
 - **Never in the way:** the box never takes the keyboard focus, so you can keep typing in your window. It closes by itself after a few seconds, but stays while the mouse is over it.
 - **Also from the tray:** the tray icon's menu has **Translate selection**.
 - **Translate button (optional):** turn on **Show a Translate button next to selected text** in the menu. A small **Translate** button then appears next to the mouse pointer whenever you select text; click it instead of pressing the shortcut. It never takes the focus and disappears after 4 seconds.

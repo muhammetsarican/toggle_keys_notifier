@@ -39,7 +39,7 @@ The font itself is not included, only an image made with it.
 | beautifulsoup4, soupsieve (used by deep-translator) | MIT | <https://www.crummy.com/software/BeautifulSoup/>, <https://github.com/facelessuser/soupsieve> |
 | typing-extensions (used by beautifulsoup4) | PSF-2.0 | <https://github.com/python/typing_extensions> |
 
-The app also uses Python, Tk, PyGObject, GTK 3 (for the Translate button) and the
+The app also uses Python, Tk, PyGObject, GTK 3 (for the Translate button and the translation box) and the
 AyatanaAppIndicator library (for the tray icon) from your Linux distribution.
 
 ### About the LGPL-licensed pystray

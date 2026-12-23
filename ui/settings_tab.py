@@ -29,14 +29,17 @@ MODE_LABELS = {"selected": "Selected screens", "active": "Active screen"}
 ACTIVE_STATUS_MS = 1000
 
 COLOR_ACCENT = "#1f6aa5"
+CARD_RADIUS = 12
+CARD_COLOR = ("#e1e1e1", "#2b2b2b")     # (light theme, dark theme)
+MONITOR_RADIUS = 8
 COLOR_WARNING = ("#b06a00", "#e0a050")   # (light theme, dark theme)
 COLOR_DIM_TEXT = ("gray35", "gray70")
 THEME_LABELS = {"dark": "Dark", "light": "Light"}
 # Monitor map colours per theme (the canvas background matches the window background).
 PALETTES = {
-    "dark":  {"bg": "#242424", "monitor": "#3a3a3a", "selected": "#4a4a4a", "border": "#5c5c5c",
+    "dark":  {"bg": "#2b2b2b", "monitor": "#3a3a3a", "selected": "#4a4a4a", "border": "#5c5c5c",
               "center": "#7a7a7a", "text": "#c8c8c8"},
-    "light": {"bg": "#ebebeb", "monitor": "#d6d6d6", "selected": "#c9dcee", "border": "#a8a8a8",
+    "light": {"bg": "#e1e1e1", "monitor": "#cdcdcd", "selected": "#c9dcee", "border": "#a8a8a8",
               "center": "#8a8a8a", "text": "#333333"},
 }
 
@@ -69,14 +72,23 @@ class SettingsTab(ctk.CTkFrame):
     # ------------------------------------------------------------------ #
     # Layout
     # ------------------------------------------------------------------ #
-    def _section_title(self, text, row, top=20):
-        ctk.CTkLabel(self, text=text, font=ctk.CTkFont(size=16, weight="bold"), anchor="w"
-                     ).grid(row=row, column=0, padx=20, pady=(top, 6), sticky="ew")
+    def _card(self, index):
+        """A rounded card for one section of the settings."""
+        card = ctk.CTkFrame(self, corner_radius=CARD_RADIUS, fg_color=CARD_COLOR)
+        card.grid(row=index, column=0, padx=14, pady=(12 if index == 0 else 0, 8), sticky="ew")
+        card.grid_columnconfigure(0, weight=1)
+        return card
+
+    @staticmethod
+    def _section_title(card, text, row, top=10):
+        ctk.CTkLabel(card, text=text, font=ctk.CTkFont(size=16, weight="bold"), anchor="w"
+                     ).grid(row=row, column=0, padx=16, pady=(top, 6), sticky="ew")
 
     def _build_general_section(self):
-        self._section_title("General", 0)
-        row = ctk.CTkFrame(self, fg_color="transparent")
-        row.grid(row=1, column=0, padx=20, sticky="ew")
+        card = self._card(0)
+        self._section_title(card, "General", 0)
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.grid(row=1, column=0, padx=16, pady=(0, 14), sticky="ew")
         ctk.CTkLabel(row, text="Theme").grid(row=0, column=0, padx=(0, 10))
         self.theme_button = ctk.CTkSegmentedButton(row, values=list(THEME_LABELS.values()),
                                                    command=self._on_theme_changed)
@@ -121,22 +133,24 @@ class SettingsTab(ctk.CTkFrame):
         self._set_general_note("\n".join(notes))
 
     def _build_key_section(self):
-        self._section_title("Show notification for", 2)
-        row = ctk.CTkFrame(self, fg_color="transparent")
-        row.grid(row=3, column=0, padx=20, sticky="ew")
+        card = self._card(1)
+        self._section_title(card, "Show notification for", 2)
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.grid(row=3, column=0, padx=16, sticky="ew")
         for column, (name, label) in enumerate(app_config.KEY_LABELS.items()):
             var = ctk.BooleanVar(value=self.settings[name])
             self.vars[name] = var
             ctk.CTkSwitch(row, text=label, variable=var, onvalue=True, offvalue=False,
                           command=lambda n=name: self._update_settings(**{n: bool(self.vars[n].get())}),
-                          font=ctk.CTkFont(size=14)).grid(row=0, column=column, padx=(0, 24), pady=4, sticky="w")
+                          font=ctk.CTkFont(size=14)).grid(row=0, column=column, padx=(0, 24), pady=(4, 14), sticky="w")
 
     def _build_position_section(self):
-        self._section_title("Screens and position", 4)
+        card = self._card(2)
+        self._section_title(card, "Screens and position", 4)
 
         # Where to show the popup: the ticked screens, or only the active one
-        mode = ctk.CTkFrame(self, fg_color="transparent")
-        mode.grid(row=5, column=0, padx=20, pady=(0, 8), sticky="ew")
+        mode = ctk.CTkFrame(card, fg_color="transparent")
+        mode.grid(row=5, column=0, padx=16, pady=(0, 8), sticky="ew")
         ctk.CTkLabel(mode, text="Show on").grid(row=0, column=0, padx=(0, 10))
         self.mode_button = ctk.CTkSegmentedButton(mode, values=list(MODE_LABELS.values()),
                                                   command=self._on_mode_changed)
@@ -146,33 +160,33 @@ class SettingsTab(ctk.CTkFrame):
         self.active_status.grid(row=0, column=2, padx=(14, 0), sticky="w")
 
         # Screen selection: one checkbox per monitor (filled in by _refresh_monitors)
-        top = ctk.CTkFrame(self, fg_color="transparent")
-        top.grid(row=6, column=0, padx=20, sticky="ew")
+        top = ctk.CTkFrame(card, fg_color="transparent")
+        top.grid(row=6, column=0, padx=16, sticky="ew")
         top.grid_columnconfigure(0, weight=1)
         self.screens_frame = ctk.CTkFrame(top, fg_color="transparent")
         self.screens_frame.grid(row=0, column=0, sticky="w")
         ctk.CTkButton(top, text="⟳", width=32, command=self._refresh_monitors).grid(row=0, column=1, padx=(8, 0))
-        self.screens_hint = ctk.CTkLabel(self, text="", font=ctk.CTkFont(size=11), text_color=COLOR_WARNING)
+        self.screens_hint = ctk.CTkLabel(card, text="", font=ctk.CTkFont(size=11), text_color=COLOR_WARNING)
 
         # Monitor map with the draggable popups
         self.canvas_height = CANVAS_MIN_HEIGHT
-        self.canvas = ctk.CTkCanvas(self, width=CANVAS_WIDTH, height=self.canvas_height, bg=self._palette()["bg"],
+        self.canvas = ctk.CTkCanvas(card, width=CANVAS_WIDTH, height=self.canvas_height, bg=self._palette()["bg"],
                                     highlightthickness=0, cursor="fleur")
-        self.canvas.grid(row=8, column=0, padx=20, pady=(10, 4))
+        self.canvas.grid(row=8, column=0, padx=16, pady=(10, 4))
         self.canvas.bind("<ButtonPress-1>", self._on_drag_start)
         self.canvas.bind("<B1-Motion>", self._on_drag_move)
         self.canvas.bind("<ButtonRelease-1>", self._on_drag_end)
-        ctk.CTkLabel(self, text="The same position is used on every screen the popup is shown on. Drag a blue\n"
+        ctk.CTkLabel(card, text="The same position is used on every screen the popup is shown on. Drag a blue\n"
                                 "box, or move it with the arrow keys (Shift = 10 px). Positions are measured\n"
                                 "from the centre of the screen (x → right, y → down).",
                      font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left"
-                     ).grid(row=9, column=0, padx=20, sticky="w")
+                     ).grid(row=9, column=0, padx=16, sticky="w")
         for key, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)):
             self.winfo_toplevel().bind(f"<KeyPress-{key}>", lambda e, dx=dx, dy=dy: self._on_nudge(e, dx, dy))
 
         # Locks, exact values and readout
-        controls = ctk.CTkFrame(self, fg_color="transparent")
-        controls.grid(row=10, column=0, padx=20, pady=(10, 0), sticky="ew")
+        controls = ctk.CTkFrame(card, fg_color="transparent")
+        controls.grid(row=10, column=0, padx=16, pady=(10, 0), sticky="ew")
         self.lock_x_var = ctk.BooleanVar(value=self.settings["lock_x"])
         self.lock_y_var = ctk.BooleanVar(value=self.settings["lock_y"])
         ctk.CTkSwitch(controls, text="Lock X to centre", variable=self.lock_x_var,
@@ -180,8 +194,8 @@ class SettingsTab(ctk.CTkFrame):
         ctk.CTkSwitch(controls, text="Lock Y to centre", variable=self.lock_y_var,
                       command=self._on_lock_changed).grid(row=0, column=1, sticky="w")
 
-        values = ctk.CTkFrame(self, fg_color="transparent")
-        values.grid(row=11, column=0, padx=20, pady=(10, 0), sticky="ew")
+        values = ctk.CTkFrame(card, fg_color="transparent")
+        values.grid(row=11, column=0, padx=16, pady=(10, 0), sticky="ew")
         self.entries = {}
         for column, axis in enumerate(("x", "y")):
             ctk.CTkLabel(values, text=axis.upper()).grid(row=0, column=column * 2, padx=(0 if axis == "x" else 16, 6))
@@ -193,8 +207,8 @@ class SettingsTab(ctk.CTkFrame):
         self.readout = ctk.CTkLabel(values, text="", font=ctk.CTkFont(family="monospace", size=14, weight="bold"))
         self.readout.grid(row=0, column=4, padx=(20, 0))
 
-        buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=12, column=0, padx=20, pady=(16, 8), sticky="ew")
+        buttons = ctk.CTkFrame(card, fg_color="transparent")
+        buttons.grid(row=12, column=0, padx=16, pady=(16, 14), sticky="ew")
         buttons.grid_columnconfigure(0, weight=1)
         ctk.CTkButton(buttons, text="Reset", width=90, fg_color=("gray60", "gray30"), hover_color=("gray50", "gray40"),
                       command=self._on_reset).grid(row=0, column=1, padx=(0, 10))
@@ -204,9 +218,10 @@ class SettingsTab(ctk.CTkFrame):
 
     def _build_translate_section(self):
         """Languages of "Translate selection" (translate.py, run with a keyboard shortcut)."""
-        self._section_title("Translate selection", 13, top=4)
-        row = ctk.CTkFrame(self, fg_color="transparent")
-        row.grid(row=14, column=0, padx=20, sticky="ew")
+        card = self._card(3)
+        self._section_title(card, "Translate selection", 13)
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.grid(row=14, column=0, padx=16, sticky="ew")
         names = list(translator.LANGUAGES.values())
         code_of = {name: code for code, name in translator.LANGUAGES.items()}
         for column, (label, key) in enumerate((("Translate to", "translate_to"),
@@ -217,17 +232,17 @@ class SettingsTab(ctk.CTkFrame):
             menu.set(translator.LANGUAGES.get(self.settings[key], self.settings[key]))
             menu.grid(row=0, column=column * 2 + 1)
         command = " ".join(f'"{part}"' if " " in part else part for part in tray.translate_command())
-        ctk.CTkLabel(self, text="Select (or copy) text and press your keyboard shortcut for it: the translation is "
+        ctk.CTkLabel(card, text="Select (or copy) text and press your keyboard shortcut for it: the translation is "
                                 "shown with a Copy button. Nothing is read while you type. The text is sent "
                                 "to Google Translate, or to MyMemory when Google refuses. "
                                 f"Command for the shortcut: {command}",
                      font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
-                     wraplength=CANVAS_WIDTH).grid(row=16, column=0, padx=20, pady=(8, 20), sticky="w")
+                     wraplength=CANVAS_WIDTH).grid(row=16, column=0, padx=16, pady=(8, 14), sticky="w")
 
         # "Translate" button next to selected text; whether it works here is checked in the
         # background (it takes a moment on Wayland).
-        selection = ctk.CTkFrame(self, fg_color="transparent")
-        selection.grid(row=15, column=0, padx=20, pady=(10, 0), sticky="ew")
+        selection = ctk.CTkFrame(card, fg_color="transparent")
+        selection.grid(row=15, column=0, padx=16, pady=(10, 0), sticky="ew")
         self.selection_var = ctk.BooleanVar(value=self.settings["selection_button"])
         text = ("Show a Translate button when text is copied" if platform.system() == "Windows"
                 else "Show a Translate button next to selected text")
@@ -387,6 +402,16 @@ class SettingsTab(ctk.CTkFrame):
         left, top = position.offset_to_screen(monitor, x, y, (w, h))
         return left, top, w, h
 
+    def _rounded_rect(self, x0, y0, x1, y1, radius, **options):
+        """A rectangle with rounded corners on the canvas (a smoothed polygon)."""
+        radius = max(0, min(radius, (x1 - x0) / 2, (y1 - y0) / 2))
+        # Doubled points keep the edges straight; the corner points become the curves.
+        points = [x0 + radius, y0, x0 + radius, y0, x1 - radius, y0, x1 - radius, y0, x1, y0,
+                  x1, y0 + radius, x1, y0 + radius, x1, y1 - radius, x1, y1 - radius, x1, y1,
+                  x1 - radius, y1, x1 - radius, y1, x0 + radius, y1, x0 + radius, y1, x0, y1,
+                  x0, y1 - radius, x0, y1 - radius, x0, y0 + radius, x0, y0 + radius, x0, y0]
+        return self.canvas.create_polygon(points, smooth=True, **options)
+
     def _redraw(self):
         c = self.canvas
         pal = self._palette()
@@ -400,7 +425,7 @@ class SettingsTab(ctk.CTkFrame):
             x0, y0 = self._to_canvas(m.x, m.y)
             x1, y1 = self._to_canvas(m.x + m.width, m.y + m.height)
             is_selected = any(m is s for s in selected)
-            c.create_rectangle(x0 + 1, y0 + 1, x1 - 1, y1 - 1,
+            self._rounded_rect(x0 + 1, y0 + 1, x1 - 1, y1 - 1, MONITOR_RADIUS,
                                fill=pal["selected"] if is_selected else pal["monitor"],
                                outline=COLOR_ACCENT if is_selected else pal["border"], width=2 if is_selected else 1)
             c.create_text((x0 + x1) / 2, y0 + 12, fill=pal["text"], font=("TkDefaultFont", 9),
@@ -422,7 +447,7 @@ class SettingsTab(ctk.CTkFrame):
             if by1 - by0 < 8:
                 my = (by0 + by1) / 2
                 by0, by1 = my - 4, my + 4
-            c.create_rectangle(bx0, by0, bx1, by1, fill=COLOR_ACCENT, outline="white", width=1, tags="popup")
+            self._rounded_rect(bx0, by0, bx1, by1, 3, fill=COLOR_ACCENT, outline="white", width=1, tags="popup")
 
     def _sync_widgets(self):
         """Update every widget from self.settings."""
@@ -449,7 +474,7 @@ class SettingsTab(ctk.CTkFrame):
     def _show_hint(self, text):
         if text:
             self.screens_hint.configure(text=text)
-            self.screens_hint.grid(row=7, column=0, padx=20, sticky="w")
+            self.screens_hint.grid(row=7, column=0, padx=16, sticky="w")
             self.after(3000, lambda: self.screens_hint.grid_remove())
         else:
             self.screens_hint.grid_remove()
