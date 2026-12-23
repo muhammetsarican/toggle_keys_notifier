@@ -46,6 +46,7 @@ KEY_LABELS = {
 }
 SCREEN_MODES = ("selected", "active")
 THEMES = ("dark", "light")
+BUTTON_STYLES = ("icon_text", "icon")
 DEFAULT_SETTINGS = {
     "capslock": True,
     "numlock": True,
@@ -62,6 +63,8 @@ DEFAULT_SETTINGS = {
     "translate_alt": "tr",
     # Show a "Translate" button next to the mouse pointer when text is selected (copied on Windows).
     "selection_button": False,
+    # What the Translate button shows: "icon_text" (globe + "Translate · 40/500") or "icon".
+    "selection_button_style": "icon_text",
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,
     # Popup placement (see ui/position.py): monitors to show it on, "" = primary monitor.
@@ -218,7 +221,8 @@ def load_settings():
                     continue
                 if isinstance(value, list):
                     value = [v for v in value if isinstance(v, str)] or list(default)
-                if (key == "screen_mode" and value not in SCREEN_MODES) or (key == "theme" and value not in THEMES):
+                if (key == "screen_mode" and value not in SCREEN_MODES) or (key == "theme" and value not in THEMES) \
+                        or (key == "selection_button_style" and value not in BUTTON_STYLES):
                     continue
                 settings[key] = value
     except (OSError, ValueError):

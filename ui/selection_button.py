@@ -21,6 +21,7 @@ program's selected text is (with mouse selection the pointer is at its end). On 
 pointer position comes from KWin (a tiny KWin script reports it over D-Bus); on X11 and Windows
 from Tk. Elsewhere it appears where the key popups appear.
 """
+import json
 import os
 import platform
 import queue
@@ -32,6 +33,7 @@ import threading
 import time
 
 import customtkinter as ctk
+from PIL import Image
 
 import app_config
 import translator
@@ -52,6 +54,9 @@ TOO_LONG_HOVER = "#8c1d18"
 PROBE_SECONDS = 0.5
 ACCENT = "#1f6aa5"
 BUTTON_RADIUS = 8
+ICON_PATH = os.path.join(app_config.APP_DIR, "icons", "final", "translate.png")
+ICON_SIZE = 18
+GTK_START_TIMEOUT = 5.0
 ACCENT_HOVER = "#144870"
 
 
@@ -315,6 +320,8 @@ class SelectionButton:
         self._query_id = 0
         self._cleared_at = 0.0
         self._count = None   # (characters, bytes) of the selection (None: count when settled)
+        self._gtk = None     # GTK button helper (Linux), else the CustomTkinter button
+        self.ui_events = queue.Queue()   # click / enter / leave from the GTK helper
 
     # ---- lifecycle -----------------------------------------------------
     def start(self):
@@ -333,6 +340,12 @@ class SelectionButton:
             else:
                 self._watch = _X11Watch(self.events)
             self._watch.start()
+            if platform.system() == "Linux":
+                try:
+                    self._gtk = _GtkButton(self.ui_events)
+                except Exception as e:  # no GTK: the CustomTkinter button is used
+                    app_config.log("selection button: using the Tk button:", e)
+                    self._gtk = None
         except Exception as e:
             app_config.log("selection button not available:", e)
             self._watch = None
@@ -346,6 +359,9 @@ class SelectionButton:
         self._watch = None
         self.running = False
         self.hide()
+        if self._gtk is not None:
+            self._gtk.close()
+            self._gtk = None
 
     # ---- called every few ms from the notifier's poll loop --------------
     def poll(self):
@@ -370,6 +386,12 @@ class SelectionButton:
                 # moved and updated once the selection has settled.
                 self._count = count
                 self._debounce_job = self.root.after(DEBOUNCE_MS, self._selection_settled)
+        while not self.ui_events.empty():
+            event = self.ui_events.get_nowait()
+            if event == "click":
+                self._clicked()
+            elif event in ("enter", "leave"):
+                self._hovered = event == "enter"
         while not self.pointers.empty():
             query_id, point = self.pointers.get_nowait()
             if query_id == self._query_id:
@@ -404,43 +426,30 @@ class SelectionButton:
             return ""
 
     # ---- window ----------------------------------------------------------
-    def _create(self):
-        colours = self.theme()
-        window = ctk.CTkToplevel(self.root)
-        window.withdraw()
-        window.overrideredirect(True)          # no frame and no keyboard focus
-        window.attributes("-topmost", True)
-        # The window is the button: same colour, and its corners are rounded like the button's.
-        window.configure(fg_color=ACCENT)
-        button = ctk.CTkButton(window, text="Translate", width=92, height=30, corner_radius=BUTTON_RADIUS,
-                               fg_color=ACCENT, hover_color=ACCENT_HOVER, bg_color=ACCENT, text_color="white",
-                               font=ctk.CTkFont(size=13, weight="bold"), command=self._clicked)
-        button.pack()
-        self._button = button
-        for widget in (window, button):
-            widget.bind("<Enter>", lambda _e: setattr(self, "_hovered", True), add="+")
-            widget.bind("<Leave>", lambda _e: setattr(self, "_hovered", False), add="+")
-        self._window = window
-        self._theme_bg = colours["bg"]
+    def _label_info(self):
+        """(text, red, tooltip) for the button.
 
-    def _show(self, point):
-        if not self.running:
-            return
-        if self._window is not None and self._theme_bg != self.theme()["bg"]:
-            self._window.destroy()  # theme changed: rebuild
-            self._window = None
-        if self._window is None:
-            self._create()
-        window = self._window
-        self._label()
-        window.update_idletasks()
-        width, height = window.winfo_reqwidth(), window.winfo_reqheight()
+        'Translate · 812/5000', or red 'Too long · 5005/5000' (clicking it does nothing). The
+        limit is that of the service that will translate: Google's 5000 characters, or
+        MyMemory's 500 bytes while Google is refusing requests (then bytes are counted).
+        With the "Icon" style only the globe is shown, and the count is the tooltip."""
+        chars, size = self._count or (0, 0)
+        limit, unit = translator.current_limit()
+        count = size if unit == "bytes" else chars
+        self.too_long = count > limit
+        full = f"Too long · {count}/{limit}" if self.too_long else f"Translate · {count}/{limit}"
+        icon_only = app_config.load_settings().get("selection_button_style") == "icon"
+        return ("" if icon_only else full), self.too_long, full
+
+    def _place(self, point, width, height):
+        """(x, y, monitor) for the top-left corner: next to the pointer, or (pointer unknown)
+        bottom centre of the primary monitor, above where the key popups appear."""
         monitors = position.list_monitors()
         if point is not None:
             x, y = point[0] + OFFSET[0], point[1] + OFFSET[1]
             monitor = next((m for m in monitors if m.x <= point[0] < m.x + m.width
                             and m.y <= point[1] < m.y + m.height), None)
-        else:  # bottom centre of the primary monitor, above where the key popups appear
+        else:
             monitor = position.primary_monitor(monitors)
             x = y = 0
             if monitor is not None:
@@ -449,27 +458,69 @@ class SelectionButton:
         if monitor is not None:
             x = max(monitor.x, min(monitor.x + monitor.width - width, x))
             y = max(monitor.y, min(monitor.y + monitor.height - height, y))
-        window.geometry(f"+{int(x)}+{int(y)}")
+        return int(x), int(y), monitor
+
+    def _show(self, point):
+        if not self.running:
+            return
+        text, red, tooltip = self._label_info()
+        if self._gtk is not None and self._gtk.alive():
+            monitors = position.list_monitors()
+            if point is not None:
+                monitor = next((m for m in monitors if m.x <= point[0] < m.x + m.width
+                                and m.y <= point[1] < m.y + m.height), None)
+                x, y, centre = point[0] + OFFSET[0], point[1] + OFFSET[1], False
+            else:
+                monitor = position.primary_monitor(monitors)
+                x = monitor.x + monitor.width // 2 if monitor else 0
+                y = monitor.y + monitor.height - position.DEFAULT_BOTTOM_MARGIN - 10 if monitor else 0
+                centre = True
+            bounds = [monitor.x, monitor.y, monitor.width, monitor.height] if monitor else None
+            self._gtk.send(cmd="show", x=x, y=y, bounds=bounds, centre=centre, text=text, icon=True,
+                           red=red, tooltip=tooltip)
+        else:
+            self._show_tk(point, text, red)
+        self._schedule_hide(SHOW_MS)
+
+    # CustomTkinter button: Windows (rounded with SetWindowRgn), X11 (rounded with SHAPE), and
+    # Linux without GTK (square on Wayland).
+    def _create(self):
+        window = ctk.CTkToplevel(self.root)
+        window.withdraw()
+        window.overrideredirect(True)          # no frame and no keyboard focus
+        window.attributes("-topmost", True)
+        # The window is the button: same colour, and its corners are rounded like the button's.
+        window.configure(fg_color=ACCENT)
+        try:
+            icon = ctk.CTkImage(dark_image=Image.open(ICON_PATH), light_image=Image.open(ICON_PATH),
+                                size=(ICON_SIZE, ICON_SIZE))
+        except OSError:
+            icon = None
+        button = ctk.CTkButton(window, text="Translate", image=icon, compound="left", width=30, height=30,
+                               corner_radius=BUTTON_RADIUS, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                               bg_color=ACCENT, text_color="white",
+                               font=ctk.CTkFont(size=13, weight="bold"), command=self._clicked)
+        button.pack()
+        self._button = button
+        for widget in (window, button):
+            widget.bind("<Enter>", lambda _e: setattr(self, "_hovered", True), add="+")
+            widget.bind("<Leave>", lambda _e: setattr(self, "_hovered", False), add="+")
+        self._window = window
+
+    def _show_tk(self, point, text, red):
+        if self._window is None:
+            self._create()
+        window = self._window
+        colour, hover = (TOO_LONG, TOO_LONG_HOVER) if red else (ACCENT, ACCENT_HOVER)
+        self._button.configure(text=text, width=30 if not text else 92, fg_color=colour, hover_color=hover,
+                               bg_color=colour)
+        window.configure(fg_color=colour)
+        window.update_idletasks()
+        x, y, _monitor = self._place(point, window.winfo_reqwidth(), window.winfo_reqheight())
+        window.geometry(f"+{x}+{y}")
         window.deiconify()
         rounded.round_corners(window, BUTTON_RADIUS)
         window.lift()
-        self._schedule_hide(SHOW_MS)
-
-    def _label(self):
-        """'Translate · 812/5000', or red 'Too long · 5005/5000' (clicking it does nothing).
-
-        The limit is that of the service that will translate: Google's 5000 characters, or
-        MyMemory's 500 bytes while Google is refusing requests (then bytes are counted)."""
-        chars, size = self._count or (0, 0)
-        limit, unit = translator.current_limit()
-        count = size if unit == "bytes" else chars
-        self.too_long = count > limit
-        if self.too_long:
-            text, colour, hover = f"Too long · {count}/{limit}", TOO_LONG, TOO_LONG_HOVER
-        else:
-            text, colour, hover = f"Translate · {count}/{limit}", ACCENT, ACCENT_HOVER
-        self._button.configure(text=text, fg_color=colour, hover_color=hover, bg_color=colour)
-        self._window.configure(fg_color=colour)
 
     def _schedule_hide(self, ms):
         if self._hide_job is not None:
@@ -487,9 +538,17 @@ class SelectionButton:
         if self._hide_job is not None:
             self.root.after_cancel(self._hide_job)
             self._hide_job = None
+        if self._gtk is not None:
+            self._gtk.send(cmd="hide")
         if self._window is not None:
             self._window.withdraw()
         self._hovered = False
+
+    @property
+    def visible(self):
+        if self._gtk is not None and self._gtk.alive():
+            return self._gtk.shown
+        return self._window is not None and self._window.winfo_viewable() == 1
 
     def _clicked(self):
         if getattr(self, "too_long", False):
@@ -499,3 +558,51 @@ class SelectionButton:
             # the translation is copied to the clipboard: that is not a new selection
             self._watch.ignore_until = time.monotonic() + IGNORE_AFTER_CLICK
         self.on_click()
+
+
+class _GtkButton:
+    """The GTK helper process (ui/gtk_selection_button.py): real rounded corners on Linux."""
+
+    SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gtk_selection_button.py")
+
+    def __init__(self, ui_events):
+        self.ui_events = ui_events
+        self.shown = False
+        self.proc = subprocess.Popen([sys.executable, self.SCRIPT, ICON_PATH], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        ready = queue.Queue()
+        threading.Thread(target=self._read, args=(ready,), name="gtk-button", daemon=True).start()
+        try:
+            ready.get(timeout=GTK_START_TIMEOUT)
+        except queue.Empty:
+            self.close()
+            raise RuntimeError("the GTK button did not start (is PyGObject / GTK 3 installed?)") from None
+
+    def _read(self, ready):
+        for line in self.proc.stdout:
+            event = line.strip()
+            if event == "ready":
+                ready.put(True)
+            elif event:
+                self.ui_events.put(event)
+
+    def alive(self):
+        return self.proc.poll() is None
+
+    def send(self, **message):
+        if not self.alive():
+            return
+        if message.get("cmd") in ("show", "hide"):
+            self.shown = message["cmd"] == "show"
+        try:
+            self.proc.stdin.write(json.dumps(message) + "\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass
+
+    def close(self):
+        self.send(cmd="quit")
+        try:
+            self.proc.wait(1)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()

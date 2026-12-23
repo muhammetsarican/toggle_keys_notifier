@@ -235,9 +235,16 @@ class SettingsTab(ctk.CTkFrame):
                                               command=lambda: self._update_settings(
                                                   selection_button=bool(self.selection_var.get())))
         self.selection_switch.grid(row=0, column=0, sticky="w")
+        styles = {"icon_text": "Icon + text", "icon": "Icon"}
+        self.style_button = ctk.CTkSegmentedButton(
+            selection, values=list(styles.values()), state="disabled",
+            command=lambda label: self._update_settings(
+                selection_button_style=next(k for k, v in styles.items() if v == label)))
+        self.style_button.set(styles.get(self.settings["selection_button_style"], "Icon + text"))
+        self.style_button.grid(row=0, column=1, padx=(16, 0), sticky="w")
         self.selection_note = ctk.CTkLabel(selection, text="checking...", font=ctk.CTkFont(size=11),
                                            text_color=COLOR_DIM_TEXT)
-        self.selection_note.grid(row=0, column=1, padx=(12, 0), sticky="w")
+        self.selection_note.grid(row=0, column=2, padx=(12, 0), sticky="w")
         self._selection_support = None
         threading.Thread(target=self._check_selection_support, daemon=False).start()  # not daemon: the probe ends its watch process
         self.after(200, self._show_selection_support)
@@ -253,6 +260,7 @@ class SettingsTab(ctk.CTkFrame):
         supported, reason = self._selection_support
         if supported:
             self.selection_switch.configure(state="normal")
+            self.style_button.configure(state="normal")
             self.selection_note.configure(text="")
         else:
             self.selection_note.configure(text=f"Not available: {reason}.")

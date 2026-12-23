@@ -310,17 +310,17 @@ install_system_deps() {
 
 # Optional: tray icon support (AppIndicator). Not fatal if a package is missing.
 install_tray_deps() {
-    info "Installing tray icon support (AppIndicator)..."
+    info "Installing tray icon and Translate button support (GTK 3, AppIndicator)..."
     if command -v apt-get >/dev/null; then
-        DEBIAN_FRONTEND=noninteractive apt-get install -y python3-gi gir1.2-ayatanaappindicator3-0.1
+        DEBIAN_FRONTEND=noninteractive apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1
     elif command -v dnf >/dev/null; then
-        dnf install -y python3-gobject libayatana-appindicator-gtk3
+        dnf install -y python3-gobject gtk3 libayatana-appindicator-gtk3
     elif command -v yum >/dev/null; then
-        yum install -y python3-gobject libayatana-appindicator-gtk3
+        yum install -y python3-gobject gtk3 libayatana-appindicator-gtk3
     elif command -v pacman >/dev/null; then
-        pacman -S --needed --noconfirm python-gobject libayatana-appindicator
+        pacman -S --needed --noconfirm python-gobject gtk3 libayatana-appindicator
     elif command -v zypper >/dev/null; then
-        zypper --non-interactive install python3-gobject typelib-1_0-AyatanaAppIndicator3-0_1
+        zypper --non-interactive install python3-gobject typelib-1_0-Gtk-3_0 typelib-1_0-AyatanaAppIndicator3-0_1
     else
         return 1
     fi

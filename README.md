@@ -239,6 +239,7 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
 - **Also from the tray:** the tray icon's menu has **Translate selection**.
 - **Translate button (optional):** turn on **Show a Translate button next to selected text** in the menu. A small **Translate** button then appears next to the mouse pointer whenever you select text; click it instead of pressing the shortcut. It never takes the focus and disappears after 4 seconds.
   - It's placed at the **mouse pointer**, because no program can know where another program's selected text is. When you select with the mouse, that's the end of the selection.
+  - **Look:** a rounded blue button with a globe icon. Under **Button** in the menu, choose **Icon + text** (globe and "Translate · 40/500") or **Icon** (just the globe; the count appears when you point at it). On Linux it's drawn with GTK, so its corners are truly rounded, even on Wayland. On Windows the corners are rounded as well. Without GTK it falls back to a square CustomTkinter button.
   - It shows how many characters are selected against the translation limit, for example **Translate · 812/5000**. Over the limit it turns red (**Too long · 5005/5000**) and clicking it does nothing.
     - To count, the app reads each selection when it's made. The text is counted in memory and dropped at once: it's never stored, logged or sent, and it's translated only when you click.
     - Empty and non-text selections (images, files) get no button.

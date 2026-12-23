@@ -46,7 +46,7 @@ To try a full install: `./install.sh` (Linux). To build the Windows `.exe` files
 | `app_config.py` | Settings, paths, version |
 | `autostart.py`, `sound.py` | Start at login, sounds |
 | `translate.py`, `translator.py`, `ui/translate_window.py` | Translate selection (shortcut, services, result box) |
-| `ui/selection_button.py` | The optional "Translate" button next to selected text |
+| `ui/selection_button.py`, `ui/gtk_selection_button.py` | The optional "Translate" button next to selected text (the GTK helper draws it with rounded corners on Linux) |
 | `updater.py`, `install.sh` | Linux install and automatic updates (checksum-verified) |
 | `build_windows.ps1`, `.github/workflows/release.yml` | Windows build and releases |
 
