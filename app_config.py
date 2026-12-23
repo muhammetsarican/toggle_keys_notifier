@@ -63,7 +63,7 @@ DEFAULT_SETTINGS = {
     "translate_alt": "tr",
     # Show a "Translate" button next to the mouse pointer when text is selected (copied on Windows).
     "selection_button": False,
-    # What the Translate button shows: "icon_text" (globe + "Translate · 40/500") or "icon".
+    # What the Translate button shows: "icon_text" (文A icon + "Translate · 40/500") or "icon".
     "selection_button_style": "icon_text",
     # Not shown in the settings window; set to false in settings.json to disable OTA updates.
     "auto_update": True,

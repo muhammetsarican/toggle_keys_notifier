@@ -16,6 +16,17 @@ The 👍🫰 image shown in the "Updated!" popup is a rendering of two glyphs fr
 
 The font itself is not included, only an image made with it.
 
+### Noto Sans and Noto Sans CJK: `icons/final/translate.png`
+
+The "文A" icon of the Translate button is drawn with letters from the **Noto Sans** (A) and
+**Noto Sans CJK** (文) fonts.
+
+- Source: <https://github.com/notofonts/latin-greek-cyrillic>, <https://github.com/notofonts/noto-cjk>
+- Copyright 2022 The Noto Project Authors; © 2014-2021 Adobe (Noto Sans CJK)
+- License: [SIL Open Font License, Version 1.1](https://openfontlicense.org)
+
+The fonts themselves are not included, only an image made with them.
+
 ## Installed by `install.sh` (not included in this repository)
 
 `install.sh` downloads these Python packages from PyPI into the app's virtual environment

@@ -496,7 +496,7 @@ class SelectionButton:
         'Translate · 812/5000', or red 'Too long · 5005/5000' (clicking it does nothing). The
         limit is that of the service that will translate: Google's 5000 characters, or
         MyMemory's 500 bytes while Google is refusing requests (then bytes are counted).
-        With the "Icon" style only the globe is shown, and the count is the tooltip."""
+        With the "Icon" style only the icon is shown, and the count is the tooltip."""
         chars, size = self._count or (0, 0)
         limit, unit = translator.current_limit()
         count = size if unit == "bytes" else chars
