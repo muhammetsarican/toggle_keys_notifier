@@ -218,7 +218,7 @@ class SettingsTab(ctk.CTkFrame):
             menu.grid(row=0, column=column * 2 + 1)
         command = " ".join(f'"{part}"' if " " in part else part for part in tray.translate_command())
         ctk.CTkLabel(self, text="Select (or copy) text and press your keyboard shortcut for it: the translation is "
-                                "shown and copied to the clipboard. Nothing is read while you type. The text is sent "
+                                "shown with a Copy button. Nothing is read while you type. The text is sent "
                                 "to Google Translate, or to MyMemory when Google refuses. "
                                 f"Command for the shortcut: {command}",
                      font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",

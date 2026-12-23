@@ -6,7 +6,7 @@ when nothing is selected, the clipboard. It is translated with deep-translator's
 GoogleTranslator (free, no API key; the text is sent to Google Translate). Google often
 refuses these keyless requests (HTTP 429, "too many requests", e.g. on a shared or flagged
 IP); then the free MyMemory API (api.mymemory.translated.net, run by Translated srl) is used
-instead. The translation is copied to the clipboard.
+instead. The translation box has a Copy button for the clipboard.
 
 Text that is already in the target language (e.g. English with target "en") is translated
 to the second language instead (e.g. Turkish), so one shortcut covers TR -> EN and EN -> TR.

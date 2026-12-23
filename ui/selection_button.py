@@ -43,7 +43,9 @@ DEBOUNCE_MS = 450          # wait until the selection stops changing (dragging)
 SHOW_MS = 4000             # hidden again after this long (not while the mouse is over it)
 POINTER_TIMEOUT = 0.5      # seconds to wait for KWin's answer
 OFFSET = (14, 18)          # from the pointer, so the button does not cover the text
-IGNORE_AFTER_CLICK = 15.0  # Windows: ignore clipboard changes (our own copy of the translation)
+# The translation box's Copy button records its copy in state.json ("own_copy_at", "own_copy"):
+# a clipboard / selection change caused by it is not a new selection.
+OWN_COPY_WINDOW = 3.0
 # A clipboard manager (e.g. KDE's Klipper, "prevent empty clipboard") puts the old selection back
 # right after it was cleared, e.g. when the app it came from closes: that is not a new selection.
 # Klipper does it within ~4 ms. But Firefox also clears its selection and sets the new one ~5 ms
@@ -105,6 +107,15 @@ def _clipboard_fingerprint():
     if result.returncode != 0:
         return None
     return _fingerprint(result.stdout.decode("utf-8", "replace").strip().encode("utf-8"))
+
+
+def _own_copy(fingerprint=None):
+    """True if the translation box's Copy button copied this (just now)."""
+    state = app_config.load_state()
+    copied_at = state.get("own_copy_at")
+    if not isinstance(copied_at, (int, float)) or not 0 <= time.time() - copied_at < OWN_COPY_WINDOW:
+        return False
+    return fingerprint is None or fingerprint == state.get("own_copy")
 
 
 def _count(text):
@@ -223,7 +234,6 @@ class _WindowsWatch:
         self.events = events
         self._user32 = ctypes.WinDLL("user32")
         self._last = None
-        self.ignore_until = 0.0
 
     def start(self):
         self._last = self._user32.GetClipboardSequenceNumber()
@@ -232,7 +242,7 @@ class _WindowsWatch:
         number = self._user32.GetClipboardSequenceNumber()
         if number != self._last:
             self._last = number
-            if time.monotonic() >= self.ignore_until:
+            if not _own_copy():
                 self.events.put(("data", None, time.monotonic(), None))   # counted from the clipboard later
 
     def stop(self):
@@ -423,6 +433,9 @@ class SelectionButton:
                 self.hide(f"selection {state}")
                 continue
             self._fingerprint = fingerprint
+            if fingerprint is not None and _own_copy(fingerprint):
+                _debug("  -> ignored: the translation box's own copy (clipboard synced to the selection)")
+                continue
             if restored:
                 _debug("  -> ignored: clipboard-manager restore")
                 pass  # a clipboard manager put the old selection back: not a new selection
@@ -608,9 +621,6 @@ class SelectionButton:
         if getattr(self, "too_long", False):
             return  # the translation services refuse it; the label says so
         self.hide("clicked")
-        if isinstance(self._watch, _WindowsWatch):
-            # the translation is copied to the clipboard: that is not a new selection
-            self._watch.ignore_until = time.monotonic() + IGNORE_AFTER_CLICK
         self.on_click()
 
 

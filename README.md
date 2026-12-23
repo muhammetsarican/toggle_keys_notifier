@@ -14,7 +14,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 - **Only reads the key state**: it watches the keyboard lights (LEDs) and never reads your key presses or touches the keyboard, and it runs as your normal user
 - **Dark** and **light** theme, **Start at login** and an optional **sound** when a key is turned on or off, in the menu
 - **Tray icon** with **Open menu**, **Translate selection** and **Quit**
-- **Translate selection**: select text anywhere, press your shortcut, and the translation (for example Turkish ⇄ English) appears in a box and is copied to the clipboard. Nothing is read while you type
+- **Translate selection**: select text anywhere, press your shortcut, and the translation (for example Turkish ⇄ English) appears in a box with a **Copy** button. Nothing is read while you type
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
@@ -231,7 +231,7 @@ The About tab shows:
 
 ## Translate selection
 
-Select some text in any program, press your keyboard shortcut, and a box shows its translation where the key popups appear. The translation is also **copied to the clipboard**, ready to paste with Ctrl+V.
+Select some text in any program, press your keyboard shortcut, and a box shows its translation where the key popups appear. Click **Copy** in the box to put the translation on the clipboard, ready to paste with Ctrl+V. Nothing is copied unless you click it.
 
 - **The text:** the selection, meaning text highlighted with the mouse. When nothing is selected, the clipboard is used. Run `toggle-keys-notifier-translate --clipboard` to always use the clipboard.
 - **Languages:** text is translated to the **Translate to** language (default English). Text that's already in that language goes to the second language (default Turkish), so one shortcut covers TR → EN and EN → TR. The **→ XX** button in the box translates to the other language. Choose both languages in the menu's **Translate selection** section.

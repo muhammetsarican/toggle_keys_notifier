@@ -2,11 +2,13 @@
 
 It is a borderless window that never takes the keyboard focus, so the window you are typing
 in stays active. It sits where the key popups appear (same screen and position settings),
-hides by itself after a while (not while the mouse is over it), and the translation is
-already on the clipboard when it appears.
+hides by itself after a while (not while the mouse is over it). The translation is copied to
+the clipboard only when its Copy button is clicked.
 """
+import hashlib
 import platform
 import threading
+import time
 
 import customtkinter as ctk
 
@@ -56,12 +58,17 @@ class TranslateBox(ctk.CTk):
         self.header = ctk.CTkLabel(header, text="TRANSLATING...", anchor="w", text_color=("gray40", "gray62"),
                                    font=ctk.CTkFont(size=11, weight="bold"))
         self.header.grid(row=0, column=0, sticky="w")
+        self.copy_button = ctk.CTkButton(header, text="Copy", width=64, height=22, corner_radius=6,
+                                         fg_color=("gray78", "gray30"), hover_color=("gray70", "gray36"),
+                                         text_color=theme["text"], font=ctk.CTkFont(size=11, weight="bold"),
+                                         command=self._on_copy)
         self.swap_button = ctk.CTkButton(header, text="", width=52, height=22, corner_radius=6,
                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="white",
                                          font=ctk.CTkFont(size=11, weight="bold"), command=self._on_swap)
         ctk.CTkButton(header, text="✕", width=22, height=22, corner_radius=6, fg_color="transparent",
                       text_color=("gray40", "gray62"), hover_color=("gray80", "gray28"),
-                      font=ctk.CTkFont(size=12), command=self.destroy).grid(row=0, column=2, padx=(6, 0))
+                      font=ctk.CTkFont(size=12), command=self.destroy).grid(row=0, column=3, padx=(6, 0))
+        self._copy_reset = None
 
         self.result = ctk.CTkLabel(self, text="", justify="left", anchor="w", wraplength=TEXT_WIDTH,
                                    text_color=theme["text"], font=ctk.CTkFont(size=16))
@@ -89,6 +96,7 @@ class TranslateBox(ctk.CTk):
     def _start(self, target, alternative):
         self.header.configure(text="TRANSLATING...")
         self.swap_button.grid_remove()
+        self.copy_button.grid_remove()
         self.result.configure(text=self._preview(self.text), text_color=("gray35", "gray65"))
         self.footer.configure(text="")
         self._place()
@@ -113,17 +121,35 @@ class TranslateBox(ctk.CTk):
             return
         _ok, translation, language, service = self._result
         self.language = language
-        copied = translator.copy_to_clipboard(translation, self)
+        self.translation = translation
         self.header.configure(text=f"TRANSLATED TO {translator.LANGUAGES.get(language, language).upper()}")
         other = self.alternative if language == self.target else self.target
         self.other = other
         self.swap_button.configure(text=f"→ {other.split('-')[0].upper()}")
-        self.swap_button.grid(row=0, column=1, padx=(6, 0))
+        self.copy_button.configure(text="Copy")
+        self.copy_button.grid(row=0, column=1, padx=(6, 0))
+        self.swap_button.grid(row=0, column=2, padx=(6, 0))
         self.result.configure(text=translation, text_color=self.colours["text"])
-        note = "Copied to the clipboard" if copied else "Not copied (no clipboard tool found)"
-        self.footer.configure(text=f"{note} · {service}\n{self._preview(self.text)}")
+        self.footer.configure(text=f"{service} · from the {self.source}\n{self._preview(self.text)}")
         self._place()
         self._schedule_hide(min(MAX_SHOW_MS, BASE_SHOW_MS + PER_CHAR_MS * len(translation)))
+
+    def _on_copy(self):
+        """Copy the translation to the clipboard (only when asked)."""
+        text = getattr(self, "translation", "")
+        if not text:
+            return
+        # Tell the Translate button that this clipboard change is ours (not a new selection).
+        app_config.update_state(own_copy_at=time.time(),
+                                own_copy=hashlib.blake2b(text.strip().encode("utf-8"), digest_size=8).hexdigest())
+        kept = translator.copy_to_clipboard(text, self)
+        self.copy_button.configure(text="Copied ✓")
+        if not kept:  # Tk's clipboard on X11: only while this box is open
+            self.footer.configure(text="Copied while this box is open. Install xclip or xsel to keep it after.")
+            self._schedule_hide(MAX_SHOW_MS)
+        if self._copy_reset is not None:
+            self.after_cancel(self._copy_reset)
+        self._copy_reset = self.after(1500, lambda: self.copy_button.configure(text="Copy"))
 
     def _on_swap(self):
         """Translate the same text to the other language."""
@@ -143,6 +169,7 @@ class TranslateBox(ctk.CTk):
     def _show_message(self, message, error=False):
         self.header.configure(text="TRANSLATE")
         self.swap_button.grid_remove()
+        self.copy_button.grid_remove()
         self.result.configure(text=message, text_color=ERROR_COLOUR if error else self.colours["text"])
         self.divider.grid_remove()
         self.footer.grid_remove()
