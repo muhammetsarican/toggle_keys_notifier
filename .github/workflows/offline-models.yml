@@ -1,0 +1,71 @@
+# Builds the offline translation models (tools/build_offline_models.py) and attaches them to the
+# GitHub release named in offline_models.json ("release", e.g. offline-models-1), where the app
+# downloads them from. Run by hand: Actions tab > Offline models > Run workflow.
+# - The release is a pre-release and never "latest", so releases/latest (install.sh, the
+#   updater) keeps pointing at the newest app version.
+# - Files already on the release are replaced (--clobber). Changing a model in
+#   offline_models.json? Use a new release name there, so installed apps keep working with the
+#   files they know.
+# - "only": build just these models (space-separated names) and add them to the release.
+name: Offline models
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Only these models (space-separated, empty = all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write   # to create the release and attach the files
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Conversion tools
+        run: |
+          python -m pip install --disable-pip-version-check --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --disable-pip-version-check --quiet ctranslate2 transformers sentencepiece huggingface_hub
+
+      - name: Previous manifest (to add to it when building only some models)
+        if: inputs.only != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release="$(python -c "import json; print(json.load(open('offline_models.json'))['release'])")"
+          mkdir -p out
+          gh release download "$release" --pattern offline-models.json --dir out --repo "${{ github.repository }}" || true
+
+      - name: Build
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          if [ -n "$ONLY" ]; then
+            python tools/build_offline_models.py --out out --only $ONLY
+          else
+            python tools/build_offline_models.py --out out
+          fi
+          ls -la out
+
+      - name: Attach the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release="$(python -c "import json; print(json.load(open('offline_models.json'))['release'])")"
+          if ! gh release view "$release" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$release" --repo "${{ github.repository }}" --prerelease --latest=false \
+              --target "${{ github.sha }}" --title "Offline translation models ($release)" \
+              --notes "Offline translation models for Toggle Keys Notifier (Settings > Translate selection > Offline). The app downloads them itself; you do not need to download anything here. OPUS-MT models by the University of Helsinki (https://github.com/Helsinki-NLP/Opus-MT), converted to CTranslate2 with int8 weights. Each archive has a MODEL_INFO.txt with its source and license (CC BY 4.0 or Apache 2.0)."
+          fi
+          # Models first, the manifest last: an app never sees a manifest listing missing files.
+          gh release upload "$release" out/*.tar.gz --clobber --repo "${{ github.repository }}"
+          gh release upload "$release" out/offline-models.json --clobber --repo "${{ github.repository }}"
