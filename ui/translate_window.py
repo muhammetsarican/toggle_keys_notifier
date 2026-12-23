@@ -1,7 +1,9 @@
 """The translation box: shows the translation of the selected text in the popup's style.
 
-It is a borderless window that never takes the keyboard focus, so the window you are typing
-in stays active. It sits where the key popups appear (same screen and position settings),
+Used on Windows, and on Linux when GTK is not available (ui/gtk_translate_window.py is used
+otherwise). It is a borderless window that takes the keyboard focus when it opens (Windows), so
+it closes when you click outside it; Escape closes it and Ctrl+C copies. It sits where the key
+popups appear (same screen and position settings),
 hides by itself after a while (not while the mouse is over it). The translation is copied to
 the clipboard only when its Copy button is clicked.
 """
@@ -69,6 +71,11 @@ class TranslateBox(ctk.CTk):
                       text_color=("gray40", "gray62"), hover_color=("gray80", "gray28"),
                       font=ctk.CTkFont(size=12), command=self.destroy).grid(row=0, column=3, padx=(6, 0))
         self._copy_reset = None
+        self._focused = False
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Control-c>", lambda _e: self._on_copy())
+        self.bind("<FocusIn>", lambda _e: setattr(self, "_focused", True), add="+")
+        self.bind("<FocusOut>", lambda _e: self.after(80, self._check_focus), add="+")
 
         self.result = ctk.CTkLabel(self, text="", justify="left", anchor="w", wraplength=TEXT_WIDTH,
                                    text_color=theme["text"], font=ctk.CTkFont(size=16))
@@ -204,6 +211,16 @@ class TranslateBox(ctk.CTk):
         rounded.round_corners(self)
         if platform.system() == "Windows":
             self.attributes("-topmost", True)
+            if not self._focused:
+                self.focus_force()   # needed to notice clicks outside (the focus moves away)
+
+    def _check_focus(self):
+        """Close when the focus left the box (clicked outside), not when it moved inside it."""
+        try:
+            if self._focused and self.focus_get() is None:
+                self.destroy()
+        except Exception:  # already closed, or a popup of another app has the focus
+            pass
 
     def _set_hovered(self, hovered):
         self._hovered = hovered

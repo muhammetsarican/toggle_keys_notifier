@@ -6,7 +6,10 @@ language, and the source text. A Tk window cannot be transparent, so on Wayland 
 cannot be rounded; a GTK window gets a visual with an alpha channel. It runs through XWayland
 (GDK_BACKEND=x11) because Wayland does not let a window choose its own position.
 
-The window is a POPUP (override-redirect) window: it never takes the keyboard focus.
+The box takes the keyboard focus when it opens, so it can close when you click outside it:
+Wayland does not tell an app about clicks in other windows, but clicking elsewhere moves the
+focus away, and the box closes on that. Escape closes it too, and Ctrl+C copies the
+translation. It also closes by itself after a while unless the mouse is over it.
 """
 import hashlib
 import os
@@ -32,6 +35,7 @@ BASE_SHOW_MS = 8000
 PER_CHAR_MS = 40
 MAX_SHOW_MS = 25000
 MESSAGE_SHOW_MS = 4000
+FOCUS_GRACE = 0.4   # seconds after opening in which losing the focus is not "clicked outside"
 # Same colours as the key popups (ui/main.py THEMES) and the Tk box.
 COLOURS = {
     "dark": {"bg": "#242424", "text": "#EBEBEB", "dim": "#9e9e9e", "button": "#4d4d4d",
@@ -98,7 +102,15 @@ class GtkTranslateBox:
 
     # ---- layout -------------------------------------------------------
     def _build(self):
-        window = Gtk.Window(type=Gtk.WindowType.POPUP)
+        # A normal (managed) window without a frame, so the window manager can give it the focus
+        # (a popup / override-redirect window cannot get it), kept above other windows.
+        window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, title="Toggle Keys Notifier: Translate")
+        window.set_decorated(False)
+        window.set_skip_taskbar_hint(True)
+        window.set_skip_pager_hint(True)
+        window.set_keep_above(True)
+        window.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+        window.set_resizable(False)
         visual = window.get_screen().get_rgba_visual()
         if visual is not None:
             window.set_visual(visual)
@@ -127,6 +139,13 @@ class GtkTranslateBox:
 
         window.connect("enter-notify-event", lambda *_a: self._set_hovered(True))
         window.connect("leave-notify-event", self._on_leave)
+        window.connect("focus-in-event", self._on_focus_in)
+        window.connect("focus-out-event", self._on_focus_out)
+        window.connect("key-press-event", self._on_key)
+        window.connect("delete-event", lambda *_a: Gtk.main_quit())
+        self._had_focus = False
+        self._focused_at = 0.0
+        self._shown = False
         self.window = window
 
     @staticmethod
@@ -230,8 +249,9 @@ class GtkTranslateBox:
         return flat if len(flat) <= SOURCE_PREVIEW_CHARS else flat[:SOURCE_PREVIEW_CHARS - 1] + "…"
 
     def _place(self):
-        """Show the box above where the key popups appear (same screen and position settings)."""
-        self.window.show_all()
+        """Show the box above where the key popups appear (same screen and position settings).
+        The size is worked out before the window is shown, so it appears in place."""
+        self.window.get_child().show_all()
         if not self.translation:
             self.copy_button.hide()
             self.swap_button.hide()
@@ -257,6 +277,38 @@ class GtkTranslateBox:
             box_left = max(monitor.x, min(monitor.x + monitor.width - width, box_left))
             box_top = max(monitor.y, min(monitor.y + monitor.height - height, box_top))
             self.window.move(round(box_left), round(box_top))
+        self.window.show()
+        if not self._shown:   # first time: ask for the focus (needed to notice clicks outside)
+            self._shown = True
+            self.window.present_with_time(Gtk.get_current_event_time() or int(time.monotonic() * 1000) & 0xFFFFFFFF)
+
+    # ---- focus: close when clicked outside --------------------------------
+    def _on_focus_in(self, *_args):
+        if not self._had_focus:
+            self._focused_at = time.monotonic()
+        self._had_focus = True
+        return False
+
+    def _on_focus_out(self, *_args):
+        if not self._had_focus:
+            return False
+        if time.monotonic() - self._focused_at < FOCUS_GRACE:
+            # Lost right after opening (e.g. another window was just closing): take it back.
+            GLib.idle_add(lambda: self.window.present_with_time(
+                int(time.monotonic() * 1000) & 0xFFFFFFFF) and False)
+            return False
+        GLib.idle_add(Gtk.main_quit)   # the focus went to another window: clicked outside the box
+        return False
+
+    def _on_key(self, _window, event):
+        ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+        if event.keyval == Gdk.KEY_Escape:
+            Gtk.main_quit()
+            return True
+        if ctrl and event.keyval in (Gdk.KEY_c, Gdk.KEY_C):
+            self._on_copy(None)
+            return True
+        return False
 
     def _set_hovered(self, hovered):
         self._hovered = hovered
@@ -286,3 +338,4 @@ class GtkTranslateBox:
 
     def run(self):
         Gtk.main()
+        self.window.destroy()
