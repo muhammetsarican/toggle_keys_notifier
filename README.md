@@ -239,7 +239,10 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
 - **Also from the tray:** the tray icon's menu has **Translate selection**.
 - **Translate button (optional):** turn on **Show a Translate button next to selected text** in the menu. A small **Translate** button then appears next to the mouse pointer whenever you select text; click it instead of pressing the shortcut. It never takes the focus and disappears after 4 seconds.
   - It's placed at the **mouse pointer**, because no program can know where another program's selected text is. When you select with the mouse, that's the end of the selection.
-  - The app is only told *that* something was selected. It reads the text only when you click the button.
+  - It shows how many characters are selected against the translation limit, for example **Translate · 812/5000**. Over the limit it turns red (**Too long · 5005/5000**) and clicking it does nothing.
+    - To count, the app reads each selection when it's made. The text is counted in memory and dropped at once: it's never stored, logged or sent, and it's translated only when you click.
+    - Empty and non-text selections (images, files) get no button.
+    - 5000 is Google's limit. When Google refuses and MyMemory is used instead, the limit is 500 bytes, roughly 250–500 characters.
   - It doesn't appear for selections that password managers mark as sensitive, or when a clipboard manager just puts an old selection back.
   - **Works on:** KDE Plasma (the pointer position comes from KWin) and other X11 desktops. On Sway, Hyprland and other wlroots desktops the button appears above the popup position, since they don't tell apps where the pointer is. GNOME on Wayland doesn't report selections at all, so there the switch is disabled and the shortcut is the way to go.
 

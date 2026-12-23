@@ -1,14 +1,19 @@
 """The "Translate" button that appears next to the mouse pointer when text is selected.
 
-Off by default (the "selection_button" setting). It only notices *that* a selection was made;
-the selected text itself is read only when the button is clicked (by translate.py).
+Off by default (the "selection_button" setting). The button shows how many characters are
+selected against the translation limit (e.g. "Translate · 812/5000"), so the selected text is
+read when a selection is made, only to count it: it is counted in memory and dropped at once,
+never stored, logged or sent. It is translated only when the button is clicked (translate.py).
+Selections marked sensitive (password managers) are never read; empty and non-text selections
+get no button.
 
 How a new selection is noticed:
-- Linux, Wayland: `wl-paste --primary --watch` (needs the data-control protocol: KDE Plasma,
-  wlroots desktops such as Sway or Hyprland; not GNOME). wl-clipboard passes the selection's
-  state to the watch command: only "data" counts. "sensitive" (e.g. a password from a password
-  manager), "nil" and "clear" are skipped, and the content is never read by this module.
-- Linux, X11: the XFIXES extension reports when the PRIMARY selection changes owner.
+- Linux, Wayland: `wl-paste --primary --type text --watch` (needs the data-control protocol:
+  KDE Plasma, wlroots desktops such as Sway or Hyprland; not GNOME). wl-clipboard passes the
+  selection's state to the watch command (a tiny Python counter): only "data" is counted.
+  "sensitive", "nil" and "clear" are not read.
+- Linux, X11: the XFIXES extension reports when the PRIMARY selection changes owner; the text is
+  counted when the selection has settled.
 - Windows: there is no "selected text"; the button appears when text is *copied* (Ctrl+C).
 
 Where the button appears: next to the mouse pointer, since no program can know where another
@@ -21,6 +26,7 @@ import platform
 import queue
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -28,6 +34,7 @@ import time
 import customtkinter as ctk
 
 import app_config
+import translator
 from ui import position, rounded
 
 DEBOUNCE_MS = 450          # wait until the selection stops changing (dragging)
@@ -37,7 +44,12 @@ OFFSET = (14, 18)          # from the pointer, so the button does not cover the 
 IGNORE_AFTER_CLICK = 15.0  # Windows: ignore clipboard changes (our own copy of the translation)
 # A clipboard manager (e.g. KDE's Klipper, "prevent empty clipboard") puts the old selection back
 # right after it was cleared, e.g. when the app it came from closes: that is not a new selection.
-RESTORE_WINDOW = 0.3
+# Klipper does it within ~4 ms; a person's next selection (e.g. the second click of a
+# double-click in a browser, which first clears the selection) takes at least ~100 ms.
+RESTORE_WINDOW = 0.05
+LIMIT = translator.MAX_CHARS
+TOO_LONG = "#b3261e"
+TOO_LONG_HOVER = "#8c1d18"
 PROBE_SECONDS = 0.5
 ACCENT = "#1f6aa5"
 BUTTON_RADIUS = 8
@@ -48,9 +60,20 @@ def _wayland():
     return platform.system() == "Linux" and bool(os.environ.get("WAYLAND_DISPLAY"))
 
 
+# Run by wl-paste for every selection change: prints "<state> <characters>". The text (on stdin)
+# is only read for state "data", counted like translator.get_text() does (stripped), and dropped.
+_COUNTER = ("import os,sys\n"
+            "s=os.environ.get('CLIPBOARD_STATE','data')\n"
+            "n=len(sys.stdin.buffer.read().decode('utf-8','replace').strip()) if s=='data' else 0\n"
+            "print(s,n,flush=True)\n")
+
+
 def _watch_command():
-    # Prints one line per selection change with its state (data / sensitive / nil / clear).
-    return ["wl-paste", "--primary", "--watch", "sh", "-c", 'echo "${CLIPBOARD_STATE:-data}"']
+    return ["wl-paste", "--primary", "--type", "text", "--watch", sys.executable, "-I", "-S", "-c", _COUNTER]
+
+
+def _count(text):
+    return len((text or "").strip())
 
 
 # --------------------------------------------------------------------------- #
@@ -75,9 +98,11 @@ def support():
             proc.wait(PROBE_SECONDS)
             return False, "your desktop does not report text selections (e.g. GNOME on Wayland)"
         except subprocess.TimeoutExpired:  # still watching: supported
-            proc.terminate()
-            proc.wait()
             return True, ""
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
     try:
         from Xlib import display
         d = display.Display()
@@ -107,7 +132,11 @@ class _WaylandWatch:
             if first:  # the watch reports the current selection when it starts
                 first = False
                 continue
-            self.events.put(line.strip() or "data")
+            parts = line.split()
+            if not parts:
+                continue
+            count = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+            self.events.put((parts[0], count, time.monotonic()))
 
     def stop(self):
         if self.proc is not None:
@@ -137,8 +166,10 @@ class _X11Watch:
                 continue
             while d.pending_events():
                 event = d.next_event()
-                if event.type == d.extension_event.SetSelectionOwnerNotify:
-                    self.events.put("clear" if event.owner == X.NONE else "data")
+                # an XFIXES sub-event: extension_event.SetSelectionOwnerNotify is (type, sub_code)
+                if (event.type, getattr(event, "sub_code", None)) == d.extension_event.SetSelectionOwnerNotify:
+                    self.events.put(("clear", 0, time.monotonic()) if event.owner == X.NONE
+                                    else ("data", None, time.monotonic()))
         d.close()
 
     def stop(self):
@@ -163,7 +194,7 @@ class _WindowsWatch:
         if number != self._last:
             self._last = number
             if time.monotonic() >= self.ignore_until:
-                self.events.put("data")
+                self.events.put(("data", None, time.monotonic()))   # counted from the clipboard later
 
     def stop(self):
         pass
@@ -280,6 +311,7 @@ class SelectionButton:
         self._hovered = False
         self._query_id = 0
         self._cleared_at = 0.0
+        self._count = None   # characters in the selection (None: count when settled)
 
     # ---- lifecycle -----------------------------------------------------
     def start(self):
@@ -319,17 +351,22 @@ class SelectionButton:
         if isinstance(self._watch, _WindowsWatch):
             self._watch.poll()
         while not self.events.empty():
-            state = self.events.get_nowait()
+            state, count, arrived = self.events.get_nowait()
             if self._debounce_job is not None:
                 self.root.after_cancel(self._debounce_job)
                 self._debounce_job = None
-            if state == "data" and time.monotonic() - self._cleared_at > RESTORE_WINDOW:
+            if state != "data":  # sensitive / nil / clear: no button
+                self._cleared_at = arrived
                 self.hide()
+            elif arrived - self._cleared_at <= RESTORE_WINDOW:
+                pass  # a clipboard manager put the old selection back: not a new selection
+            elif count == 0:  # only spaces, nothing to translate
+                self.hide()
+            else:
+                # Stays visible if it already is (browsers may report a selection twice); it is
+                # moved and updated once the selection has settled.
+                self._count = count
                 self._debounce_job = self.root.after(DEBOUNCE_MS, self._selection_settled)
-            else:  # sensitive / nil / clear, or restored by a clipboard manager: no button
-                if state != "data":
-                    self._cleared_at = time.monotonic()
-                self.hide()
         while not self.pointers.empty():
             query_id, point = self.pointers.get_nowait()
             if query_id == self._query_id:
@@ -337,6 +374,16 @@ class SelectionButton:
 
     def _selection_settled(self):
         self._debounce_job = None
+        if self._count is None:  # X11 / Windows: count now (Tk thread), then forget the text
+            if isinstance(self._watch, _WindowsWatch):
+                text = self._tk_text(clipboard=True)
+            else:
+                text = self._tk_text(clipboard=False)
+            self._count = _count(text)
+            del text
+            if self._count == 0:
+                self.hide()
+                return
         self._query_id += 1
         if self._kwin is not None:
             query_id = self._query_id
@@ -346,6 +393,12 @@ class SelectionButton:
             self._show(None)  # pointer unknown on this desktop
         else:
             self._show(self.root.winfo_pointerxy())
+
+    def _tk_text(self, clipboard):
+        try:
+            return self.root.clipboard_get() if clipboard else self.root.selection_get(selection="PRIMARY")
+        except Exception:
+            return ""
 
     # ---- window ----------------------------------------------------------
     def _create(self):
@@ -360,6 +413,7 @@ class SelectionButton:
                                fg_color=ACCENT, hover_color=ACCENT_HOVER, bg_color=ACCENT, text_color="white",
                                font=ctk.CTkFont(size=13, weight="bold"), command=self._clicked)
         button.pack()
+        self._button = button
         for widget in (window, button):
             widget.bind("<Enter>", lambda _e: setattr(self, "_hovered", True), add="+")
             widget.bind("<Leave>", lambda _e: setattr(self, "_hovered", False), add="+")
@@ -375,6 +429,7 @@ class SelectionButton:
         if self._window is None:
             self._create()
         window = self._window
+        self._label()
         window.update_idletasks()
         width, height = window.winfo_reqwidth(), window.winfo_reqheight()
         monitors = position.list_monitors()
@@ -397,6 +452,17 @@ class SelectionButton:
         window.lift()
         self._schedule_hide(SHOW_MS)
 
+    def _label(self):
+        """'Translate · 812/5000', or red 'Too long · 5005/5000' (clicking it does nothing)."""
+        count = self._count or 0
+        self.too_long = count > LIMIT
+        if self.too_long:
+            text, colour, hover = f"Too long · {count}/{LIMIT}", TOO_LONG, TOO_LONG_HOVER
+        else:
+            text, colour, hover = f"Translate · {count}/{LIMIT}", ACCENT, ACCENT_HOVER
+        self._button.configure(text=text, fg_color=colour, hover_color=hover, bg_color=colour)
+        self._window.configure(fg_color=colour)
+
     def _schedule_hide(self, ms):
         if self._hide_job is not None:
             self.root.after_cancel(self._hide_job)
@@ -418,6 +484,8 @@ class SelectionButton:
         self._hovered = False
 
     def _clicked(self):
+        if getattr(self, "too_long", False):
+            return  # the translation services refuse it; the label says so
         self.hide()
         if isinstance(self._watch, _WindowsWatch):
             # the translation is copied to the clipboard: that is not a new selection

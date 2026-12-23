@@ -54,7 +54,7 @@ To try a full install: `./install.sh` (Linux). To build the Windows `.exe` files
 
 - **Only read the lock key state.** No part of the app may read key presses (that includes the
   translator: it only reads the selection or clipboard when its shortcut or button is pressed; the
-  selection button is only told *that* text was selected) or send anything
+  selection button counts each selection's characters and drops the text at once) or send anything
   to the keyboard. This is the app's main promise to its users.
 - **Keep Linux and Windows working.** Put system-specific code behind
   `platform.system()` checks, like the existing code does.

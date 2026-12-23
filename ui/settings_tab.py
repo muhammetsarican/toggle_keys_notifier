@@ -239,7 +239,7 @@ class SettingsTab(ctk.CTkFrame):
                                            text_color=COLOR_DIM_TEXT)
         self.selection_note.grid(row=0, column=1, padx=(12, 0), sticky="w")
         self._selection_support = None
-        threading.Thread(target=self._check_selection_support, daemon=True).start()
+        threading.Thread(target=self._check_selection_support, daemon=False).start()  # not daemon: the probe ends its watch process
         self.after(200, self._show_selection_support)
 
     def _check_selection_support(self):
