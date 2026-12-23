@@ -23,6 +23,8 @@ REPO_URL = "https://github.com/muhammetsarican/toggle_keys_notifier"
 WEBSITE_URL = "https://togglekeys.freehour.dev"
 # Website page about the translators' free limits and MyMemory's email option (linked from the menu).
 TRANSLATION_HELP_URL = WEBSITE_URL + "/translation-limits.html"
+# Website section about offline translation (linked from the menu).
+OFFLINE_HELP_URL = TRANSLATION_HELP_URL + "#offline"
 # MyMemory has no sign-up page of its own: its "Log in" box sends new users to a Translated account.
 MYMEMORY_SIGNUP_URL = "https://translated.com/top/sign-up?ref=mm"
 FEEDBACK_EMAIL = "muhammetsarican@gmail.com"
@@ -51,6 +53,7 @@ KEY_LABELS = {
 SCREEN_MODES = ("selected", "active")
 THEMES = ("dark", "light")
 BUTTON_STYLES = ("icon_text", "icon")
+TRANSLATION_ENGINES = ("online", "offline")
 DEFAULT_SETTINGS = {
     "capslock": True,
     "numlock": True,
@@ -68,6 +71,9 @@ DEFAULT_SETTINGS = {
     # the text is already in the target language (codes from translator.LANGUAGES).
     "translate_to": "en",
     "translate_alt": "tr",
+    # "online" (Google Translate, MyMemory) or "offline" (models downloaded from the menu that
+    # run on this computer; see offline_translator.py).
+    "translation_engine": "online",
     # Email address sent to MyMemory (the fallback translator) for its higher free limit:
     # 50,000 instead of 5,000 characters a day. No account needed; "" = none.
     "mymemory_email": "",
@@ -235,7 +241,8 @@ def load_settings():
                 if isinstance(value, list):
                     value = [v for v in value if isinstance(v, str)] or list(default)
                 if (key == "screen_mode" and value not in SCREEN_MODES) or (key == "theme" and value not in THEMES) \
-                        or (key == "selection_button_style" and value not in BUTTON_STYLES):
+                        or (key == "selection_button_style" and value not in BUTTON_STYLES) \
+                        or (key == "translation_engine" and value not in TRANSLATION_ENGINES):
                     continue
                 settings[key] = value
     except (OSError, ValueError):

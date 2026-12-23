@@ -11,6 +11,7 @@ from PIL import Image
 
 import app_config
 import autostart
+import offline_translator
 import sound
 import translator
 from ui import tray
@@ -38,6 +39,8 @@ COLOR_DIM_TEXT = ("gray35", "gray70")
 COLOR_LINK = "#4a9eda"
 COLOR_ERROR = ("#c0392b", "#e57373")
 THEME_LABELS = {"dark": "Dark", "light": "Light"}
+ENGINE_LABELS = {"online": "Online", "offline": "Offline"}
+OFFLINE_POLL_MS = 200
 # Monitor map colours per theme (the canvas background matches the window background).
 PALETTES = {
     "dark":  {"bg": "#2b2b2b", "monitor": "#3a3a3a", "selected": "#4a4a4a", "border": "#5c5c5c",
@@ -240,22 +243,35 @@ class SettingsTab(ctk.CTkFrame):
         self.translation_body = body = ctk.CTkFrame(card, fg_color="transparent")
         body.grid_columnconfigure(0, weight=1)
 
+        # Online (Google Translate, MyMemory) or offline (models that run on this computer).
+        engine = ctk.CTkFrame(body, fg_color="transparent")
+        engine.grid(row=0, column=0, padx=16, pady=(0, 10), sticky="ew")
+        ctk.CTkLabel(engine, text="Translate with").grid(row=0, column=0, padx=(0, 8))
+        self.engine_button = ctk.CTkSegmentedButton(
+            engine, values=list(ENGINE_LABELS.values()),
+            command=lambda label: self._on_engine_changed(
+                next(k for k, v in ENGINE_LABELS.items() if v == label)))
+        self.engine_button.set(ENGINE_LABELS[self.settings["translation_engine"]])
+        self.engine_button.grid(row=0, column=1, sticky="w")
+        self.engine_note = ctk.CTkLabel(engine, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT)
+        self.engine_note.grid(row=0, column=2, padx=(12, 0), sticky="w")
+
         row = ctk.CTkFrame(body, fg_color="transparent")
-        row.grid(row=0, column=0, padx=16, sticky="ew")
+        row.grid(row=1, column=0, padx=16, sticky="ew")
         names = list(translator.LANGUAGES.values())
         code_of = {name: code for code, name in translator.LANGUAGES.items()}
         for column, (label, key) in enumerate((("Translate to", "translate_to"),
                                                ("If already in it, to", "translate_alt"))):
             ctk.CTkLabel(row, text=label).grid(row=0, column=column * 2, padx=(0 if column == 0 else 24, 8))
             menu = ctk.CTkOptionMenu(row, values=names, width=170, dynamic_resizing=False,
-                                     command=lambda name, k=key: self._update_settings(**{k: code_of[name]}))
+                                     command=lambda name, k=key: self._on_language_changed(**{k: code_of[name]}))
             menu.set(translator.LANGUAGES.get(self.settings[key], self.settings[key]))
             menu.grid(row=0, column=column * 2 + 1)
 
         # "Translate" button next to selected text; whether it works here is checked in the
         # background (it takes a moment on Wayland), the first time the options are shown.
         selection = ctk.CTkFrame(body, fg_color="transparent")
-        selection.grid(row=1, column=0, padx=16, pady=(10, 0), sticky="ew")
+        selection.grid(row=2, column=0, padx=16, pady=(10, 0), sticky="ew")
         self.selection_var = ctk.BooleanVar(value=self.settings["selection_button"])
         text = ("Show a Translate button when text is copied" if platform.system() == "Windows"
                 else "Show a Translate button next to selected text")
@@ -276,16 +292,45 @@ class SettingsTab(ctk.CTkFrame):
         self._selection_support = None
         self._selection_checking = False
 
-        command = " ".join(f'"{part}"' if " " in part else part for part in tray.translate_command())
-        ctk.CTkLabel(body, text="Select (or copy) text and press your keyboard shortcut for it: the translation is "
-                                "shown with a Copy button. Nothing is read while you type. The text is sent "
-                                "to Google Translate, or to MyMemory when Google refuses. "
-                                f"Command for the shortcut: {command}",
-                     font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
-                     wraplength=CANVAS_WIDTH).grid(row=2, column=0, padx=16, pady=(8, 14), sticky="w")
+        self.translation_description = ctk.CTkLabel(body, text="", font=ctk.CTkFont(size=11),
+                                                    text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
+                                                    wraplength=CANVAS_WIDTH)
+        self.translation_description.grid(row=3, column=0, padx=16, pady=(8, 14), sticky="w")
 
-        self._build_mymemory_row(body, 3)
+        self.mymemory_frame = self._build_mymemory_row(body, 4)
+        self.offline_frame = self._build_offline_row(body, 4)
+        self._show_engine()
         self._show_translation_options()
+
+    def _on_engine_changed(self, engine):
+        self._update_settings(translation_engine=engine)
+        self._show_engine()
+        self._on_layout_change()
+
+    def _on_language_changed(self, **changes):
+        self._update_settings(**changes)
+        if self.settings["translation_engine"] == "offline":
+            self._refresh_offline()
+            self._on_layout_change()
+
+    def _show_engine(self):
+        """The description and the options of the chosen engine (online: MyMemory's email;
+        offline: what is downloaded)."""
+        command = " ".join(f'"{part}"' if " " in part else part for part in tray.translate_command())
+        start = ("Select (or copy) text and press your keyboard shortcut for it: the translation is shown with a "
+                 "Copy button. Nothing is read while you type. ")
+        if self.settings["translation_engine"] == "offline":
+            middle = "The text is translated on this computer and never sent anywhere. "
+            self.mymemory_frame.grid_remove()
+            self.offline_frame.grid()
+            self.engine_note.configure(text="On this computer, after a one-time download")
+            self._refresh_offline()
+        else:
+            middle = "The text is sent to Google Translate, or to MyMemory when Google refuses. "
+            self.offline_frame.grid_remove()
+            self.mymemory_frame.grid()
+            self.engine_note.configure(text="Google Translate and MyMemory, free")
+        self.translation_description.configure(text=f"{start}{middle}Command for the shortcut: {command}")
 
     def _on_translation_toggled(self):
         self._update_settings(translation_enabled=bool(self.translation_var.get()))
@@ -336,6 +381,174 @@ class SettingsTab(ctk.CTkFrame):
             link.bind("<Button-1>", lambda _e, url=url: webbrowser.open(url))
         self._show_mymemory_status()
         return frame
+
+    # ------------------------------------------------------------------ #
+    # Offline translation: download, progress, delete
+    # ------------------------------------------------------------------ #
+    def _build_offline_row(self, parent, row):
+        frame = ctk.CTkFrame(parent, fg_color="transparent")
+        frame.grid(row=row, column=0, padx=16, pady=(0, 14), sticky="ew")
+        frame.grid_columnconfigure(0, weight=1)
+        self.offline_status = ctk.CTkLabel(frame, text="", justify="left", anchor="w", wraplength=CANVAS_WIDTH)
+        self.offline_status.grid(row=0, column=0, sticky="w")
+        self.offline_progress = ctk.CTkProgressBar(frame, width=CANVAS_WIDTH)
+        self.offline_progress.set(0)
+        self.offline_progress.grid(row=1, column=0, pady=(6, 0), sticky="w")
+        self.offline_progress.grid_remove()
+        buttons = ctk.CTkFrame(frame, fg_color="transparent")
+        buttons.grid(row=2, column=0, pady=(8, 0), sticky="w")
+        self.offline_download = ctk.CTkButton(buttons, text="Download", width=110, command=self._on_offline_download)
+        self.offline_download.grid(row=0, column=0, padx=(0, 10))
+        self.offline_cancel = ctk.CTkButton(buttons, text="Cancel", width=90, fg_color=("gray60", "gray30"),
+                                            hover_color=("gray50", "gray40"), command=self._on_offline_cancel)
+        self.offline_cancel.grid(row=0, column=1, padx=(0, 10))
+        self.offline_delete = ctk.CTkButton(buttons, text="Delete offline files", width=150,
+                                            fg_color=("gray60", "gray30"), hover_color=("gray50", "gray40"),
+                                            command=self._on_offline_delete)
+        self.offline_delete.grid(row=0, column=2)
+        ctk.CTkLabel(frame, text="Models: OPUS-MT by the University of Helsinki (CC BY 4.0 or Apache 2.0), run with CTranslate2. "
+                                 "They are downloaded from PyPI and this app's GitHub releases, and checked before "
+                                 "use. Only the two languages above are downloaded; text in another language gives "
+                                 "an error (it is not sent online instead).",
+                     font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
+                     wraplength=CANVAS_WIDTH).grid(row=3, column=0, pady=(8, 0), sticky="w")
+        link = ctk.CTkLabel(frame, text="About offline translation ↗", font=ctk.CTkFont(size=11, underline=True),
+                            text_color=COLOR_LINK, cursor="hand2", anchor="w")
+        link.grid(row=4, column=0, sticky="w")
+        link.bind("<Button-1>", lambda _e: webbrowser.open(app_config.OFFLINE_HELP_URL))
+        self._offline_cancel_event = None   # set while downloading
+        self._offline_state = None          # progress / result of the worker thread
+        self._offline_plan_for = None       # (target, alternative) whose download size is looked up
+        self._offline_plans = {}            # (target, alternative) -> result of the lookup
+        return frame
+
+    def _languages(self):
+        settings = app_config.load_settings()
+        return settings["translate_to"], settings["translate_alt"]
+
+    def _set_offline_buttons(self, download=False, cancel=False, delete=None):
+        if delete is None:
+            delete = os.path.isdir(offline_translator.data_dir())
+        for button, shown in ((self.offline_download, download), (self.offline_cancel, cancel),
+                              (self.offline_delete, delete)):
+            if shown:
+                button.grid()
+            else:
+                button.grid_remove()
+
+    def _show_offline_status(self, text, error=False):
+        self.offline_status.configure(text=text, text_color=COLOR_ERROR if error else ("gray10", "gray90"))
+
+    def _refresh_offline(self):
+        """What is downloaded for the chosen languages; otherwise how much there is to download
+        (looked up in the background: it needs the network)."""
+        if self._offline_cancel_event is not None:
+            return  # downloading: the progress is shown
+        target, alternative = self._languages()
+        self.offline_progress.grid_remove()
+        if offline_translator.needed_models(target, alternative) is None:
+            self._show_offline_status(offline_translator.unavailable_message(target, alternative), error=True)
+            self._set_offline_buttons()
+            return
+        if offline_translator.ready(target, alternative):
+            used = offline_translator.downloaded_size()
+            self._show_offline_status(f"Ready: {offline_translator.language_name(target)} ↔ "
+                                      f"{offline_translator.language_name(alternative)} works without the "
+                                      f"internet ({_megabytes(used)} on this computer).")
+            self._set_offline_buttons()
+            return
+        self._show_offline_status("Not downloaded yet. Checking the download size...")
+        self._set_offline_buttons(download=True)
+        self._offline_plan_for = (target, alternative)
+        self._offline_plans.pop((target, alternative), None)
+        threading.Thread(target=self._lookup_offline_plan, args=(target, alternative), daemon=True).start()
+        self.after(OFFLINE_POLL_MS, self._show_offline_plan)
+
+    def _lookup_offline_plan(self, target, alternative):
+        """Worker thread: Tk is only used from the main thread, which polls the result."""
+        try:
+            result = ("plan", offline_translator.download_plan(target, alternative))
+        except offline_translator.OfflineError as e:
+            result = ("error", str(e))
+        self._offline_plans[(target, alternative)] = result
+
+    def _show_offline_plan(self):
+        if not self.winfo_exists() or self._offline_cancel_event:
+            return
+        result = self._offline_plans.get(self._offline_plan_for)
+        if result is None:
+            self.after(OFFLINE_POLL_MS, self._show_offline_plan)
+            return
+        kind, value = result
+        if kind == "error":
+            self._show_offline_status(f"Not downloaded yet. {value}", error=True)
+            return
+        models = [label for label, _, _ in value if label != "Translation engine"]
+        parts = []
+        if len(models) < len(value):
+            parts.append("the translation engine (once)")
+        if models:
+            parts.append(f"{len(models)} model{'s' if len(models) > 1 else ''}")
+        self._show_offline_status(f"Not downloaded yet: {' and '.join(parts)}, "
+                                  f"{_megabytes(sum(size for _, size, _ in value))} to download.")
+
+    def _on_offline_download(self):
+        target, alternative = self._languages()
+        self._offline_cancel_event = threading.Event()
+        self._offline_state = ("progress", 0, 0, "")
+        self.offline_progress.set(0)
+        self.offline_progress.grid()
+        self._set_offline_buttons(cancel=True, delete=False)
+        self._show_offline_status("Starting the download...")
+        threading.Thread(target=self._download_offline, args=(target, alternative, self._offline_cancel_event),
+                         daemon=True).start()
+        self.after(OFFLINE_POLL_MS, self._poll_offline_download)
+        self._on_layout_change()
+
+    def _download_offline(self, target, alternative, cancel):
+        def progress(done, total, label):
+            self._offline_state = ("progress", done, total, label)
+        try:
+            offline_translator.download(target, alternative, progress, cancel)
+            self._offline_state = ("done",)
+        except offline_translator.Cancelled:
+            self._offline_state = ("cancelled",)
+        except offline_translator.OfflineError as e:
+            self._offline_state = ("error", str(e))
+        except Exception as e:  # noqa: BLE001 - shown instead of a silent stop
+            self._offline_state = ("error", f"{type(e).__name__}: {e}")
+
+    def _poll_offline_download(self):
+        if not self.winfo_exists():
+            return
+        state = self._offline_state
+        if state[0] == "progress":
+            _, done, total, label = state
+            if total:
+                self.offline_progress.set(done / total)
+                what = ("the translation engine" if label == "Translation engine"
+                        else offline_translator.model_label(label))
+                self._show_offline_status(f"Downloading {what}... {_megabytes(done)} of {_megabytes(total)}")
+            self.after(OFFLINE_POLL_MS, self._poll_offline_download)
+            return
+        self._offline_cancel_event = None
+        self.offline_progress.grid_remove()
+        if state[0] == "error":
+            self._show_offline_status(f"Download failed: {state[1]}", error=True)
+            self._set_offline_buttons(download=True)
+        else:
+            self._refresh_offline()
+        self._on_layout_change()
+
+    def _on_offline_cancel(self):
+        if self._offline_cancel_event is not None:
+            self._offline_cancel_event.set()
+            self._show_offline_status("Cancelling...")
+
+    def _on_offline_delete(self):
+        offline_translator.delete_all()
+        self._refresh_offline()
+        self._on_layout_change()
 
     def _on_email_changed(self):
         email = self.email_entry.get().strip()
@@ -766,3 +979,7 @@ class SettingsTab(ctk.CTkFrame):
             if preview.winfo_exists():
                 preview.destroy()
         self._previews = []
+
+
+def _megabytes(size):
+    return f"{size / 1e6:,.0f} MB" if size >= 1e6 else f"{size / 1e6:.1f} MB"

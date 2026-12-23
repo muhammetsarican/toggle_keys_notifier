@@ -60,6 +60,26 @@ MIT License. On Linux it is installed as a normal Python package that you can re
 Windows programs bundle it: you can build them yourself with any pystray version (including a
 modified one) using [`build_windows.ps1`](build_windows.ps1) and this project's source code.
 
+## Downloaded for offline translation (only when you choose it)
+
+With **Translate selection → Offline**, the menu downloads these into the app's data folder
+(`~/.local/share/toggle_keys_notifier/offline`, Windows: `%LOCALAPPDATA%\toggle_keys_notifier\offline`).
+Nothing is downloaded unless you click **Download** there.
+
+| Component | License | Project |
+| --- | --- | --- |
+| CTranslate2 (translation engine, from PyPI) | MIT | <https://github.com/OpenNMT/CTranslate2> |
+| SentencePiece (from PyPI) | Apache-2.0 | <https://github.com/google/sentencepiece> |
+| NumPy (from PyPI) | BSD-3-Clause (and the licenses of the libraries its wheels bundle, such as OpenBLAS) | <https://numpy.org> |
+| py3langid (language detection, from PyPI) | BSD-3-Clause | <https://github.com/adbar/py3langid> |
+| OPUS-MT translation models (from this project's `offline-models-*` GitHub release) | CC BY 4.0 or Apache-2.0, per model; see each model's `MODEL_INFO.txt` | <https://github.com/Helsinki-NLP/Opus-MT> |
+
+The OPUS-MT models are by the Language Technology Research Group at the University of Helsinki
+(Jörg Tiedemann and Santhosh Thottingal, "OPUS-MT – Building open translation services for the
+World", EAMT 2020). This project converted them to CTranslate2 with int8 weights
+([`tools/build_offline_models.py`](tools/build_offline_models.py)); they are not otherwise changed.
+[`offline_models.json`](offline_models.json) lists which model is used for each language.
+
 ## Bundled into the Windows .exe files
 
 The Windows programs, built with [`build_windows.ps1`](build_windows.ps1), contain the

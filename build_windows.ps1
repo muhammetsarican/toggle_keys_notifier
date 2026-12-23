@@ -45,15 +45,29 @@ $common = @(
     "--add-data", "icons;icons",
     "--add-data", "sounds;sounds",
     "--add-data", "VERSION;.",
+    # Which offline translation model serves which language (offline_translator.py).
+    "--add-data", "offline_models.json;.",
     "--collect-data", "customtkinter",
     # Loaded by Pillow behind the scenes to show images in Tk; PyInstaller does not find it itself.
     "--hidden-import", "PIL._tkinter_finder",
     # pystray picks its Windows backend at runtime; PyInstaller does not find it itself.
-    "--hidden-import", "pystray._win32"
+    "--hidden-import", "pystray._win32",
+    # Used to pick the offline translation engine's wheels for this Python (offline_translator.py).
+    "--hidden-import", "packaging.tags", "--hidden-import", "packaging.utils",
+    "--hidden-import", "packaging.specifiers", "--hidden-import", "packaging.version"
 )
+# The offline translation engine (ctranslate2, numpy, sentencepiece, py3langid) is downloaded
+# later, from the menu, and imported from outside the .exe; PyInstaller cannot see what it
+# needs from Python's standard library, so the translator gets these as well.
+$offlineEngine = @()
+foreach ($module in @("array", "asyncio", "bz2", "concurrent.futures", "contextvars", "csv", "ctypes", "ctypes.util",
+                      "ctypes.wintypes", "dataclasses", "decimal", "fractions", "gzip", "inspect", "json", "logging",
+                      "lzma", "numbers", "pickle", "secrets", "stringprep", "unicodedata", "zipfile")) {
+    $offlineEngine += @("--hidden-import", $module)
+}
 Invoke-Checked $py (@("-m", "PyInstaller") + $common + @("--name", "Toggle Keys Notifier", "main.py"))
 Invoke-Checked $py (@("-m", "PyInstaller") + $common + @("--name", "Toggle Keys Notifier Menu", "menu.py"))
-Invoke-Checked $py (@("-m", "PyInstaller") + $common + @("--name", "Toggle Keys Notifier Translate", "translate.py"))
+Invoke-Checked $py (@("-m", "PyInstaller") + $common + $offlineEngine + @("--name", "Toggle Keys Notifier Translate", "translate.py"))
 
 # 3. License files of everything bundled into the .exe files (their licenses require this)
 $licenses = "dist\licenses"

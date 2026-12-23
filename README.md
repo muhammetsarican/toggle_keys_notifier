@@ -14,7 +14,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 - **Only reads the key state**: it watches the keyboard lights (LEDs) and never reads your key presses or touches the keyboard, and it runs as your normal user
 - **Dark** and **light** theme, **Start at login** and an optional **sound** when a key is turned on or off, in the menu
 - **Tray icon** with **Open menu**, **Translate selection** (when turned on) and **Quit**
-- **Translate selection** (optional, off by default): select text anywhere, press your shortcut, and the translation (for example Turkish ⇄ English) appears in a box with a **Copy** button. Nothing is read while you type
+- **Translate selection** (optional, off by default): select text anywhere, press your shortcut, and the translation (for example Turkish ⇄ English) appears in a box with a **Copy** button. Nothing is read while you type. Online for free, or **offline** on your computer after a one-time download
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
 - **OTA updates**: installed copies update themselves when a new version is published, and show an **Updated 👍🫰** popup afterwards
@@ -263,6 +263,14 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
   - **More MyMemory translations:** enter an email address under **Menu → Translate selection → MyMemory email** to raise MyMemory's free limit from 5,000 to **50,000 characters a day**. An account is optional (if you want one, [create a MyMemory account](https://translated.com/top/sign-up?ref=mm) and enter the same address); MyMemory asks for the address so it can reach you about problems, and it is sent with each request to MyMemory. See [togglekeys.freehour.dev/translation-limits.html](https://togglekeys.freehour.dev/translation-limits.html).
   - **What is left today:** MyMemory doesn't report it, so the app counts the characters it sent in the last 24 hours (in `state.json`) and shows an estimate in the menu and in the translation box. When MyMemory says the limit is used up, the box says when it is available again.
 - The box shows which service translated the text. Don't translate text you wouldn't want to send to these services.
+
+**Offline translation (optional):** choose **Translate with → Offline** in the menu and click **Download**. The text is then translated on your computer and never sent anywhere, also without an internet connection.
+- **What is downloaded, once:** the translation engine ([CTranslate2](https://github.com/OpenNMT/CTranslate2) with SentencePiece, NumPy and py3langid for language detection, about 50 MB from PyPI) and one [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) model per direction for your two languages, from this project's `offline-models-1` GitHub release. English ↔ Turkish is about 440 MB; smaller pairs such as English ↔ German about 150 MB. Every file is checked against its SHA-256 before use.
+- **Where:** `~/.local/share/toggle_keys_notifier/offline` (Windows: `%LOCALAPPDATA%\toggle_keys_notifier\offline`). **Delete offline files** in the menu removes it all.
+- **Languages:** all of the menu's languages except Japanese (there's no good English → Japanese OPUS-MT model yet). Between two languages other than English, the text goes through English, so four models are downloaded.
+- **Quality and speed:** the larger "tc-big" models are used where they exist (Turkish, French, Spanish, Italian, Portuguese, Russian, Ukrainian, Arabic, Korean). A sentence takes well under a second on a normal CPU.
+- **No fallback:** if something is missing, for example text in a third language, the box shows an error instead of sending the text online. Switch back to **Online** any time.
+- Models and their licenses (CC BY 4.0 or Apache 2.0): [`offline_models.json`](offline_models.json) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Maintainers build them with the **Offline models** workflow (`.github/workflows/offline-models.yml`).
 
 ## Updates (OTA)
 

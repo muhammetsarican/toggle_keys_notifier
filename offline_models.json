@@ -1,0 +1,40 @@
+{
+  "_comment": [
+    "Offline translation models (see offline_translator.py). Each direction 'from>to' uses one",
+    "OPUS-MT model (University of Helsinki), converted to CTranslate2 int8 by",
+    "tools/build_offline_models.py (.github/workflows/offline-models.yml) and attached to the",
+    "GitHub release named in 'release'. 'prefix' is the target-language token that models with",
+    "several target languages need at the start of the text. Languages between two non-English",
+    "languages go through English. Japanese has no good English->Japanese OPUS-MT model yet."
+  ],
+  "release": "offline-models-1",
+  "manifest": "offline-models.json",
+  "directions": {
+    "en>tr": {"model": "opus-mt-tc-big-en-tr"},
+    "tr>en": {"model": "opus-mt-tc-big-tr-en"},
+    "en>de": {"model": "opus-mt-en-de"},
+    "de>en": {"model": "opus-mt-de-en"},
+    "en>fr": {"model": "opus-mt-tc-big-en-fr"},
+    "fr>en": {"model": "opus-mt-tc-big-fr-en"},
+    "en>es": {"model": "opus-mt-tc-big-en-es"},
+    "es>en": {"model": "opus-mt-es-en"},
+    "en>it": {"model": "opus-mt-tc-big-en-it"},
+    "it>en": {"model": "opus-mt-tc-big-it-en"},
+    "en>pt": {"model": "opus-mt-tc-big-en-pt", "prefix": ">>por<<"},
+    "pt>en": {"model": "opus-mt-ROMANCE-en"},
+    "en>nl": {"model": "opus-mt-en-nl"},
+    "nl>en": {"model": "opus-mt-nl-en"},
+    "en>pl": {"model": "opus-mt-en-zlw", "prefix": ">>pol<<"},
+    "pl>en": {"model": "opus-mt-pl-en"},
+    "en>ru": {"model": "opus-mt-tc-big-en-zle", "prefix": ">>rus<<"},
+    "ru>en": {"model": "opus-mt-tc-big-zle-en"},
+    "en>uk": {"model": "opus-mt-tc-big-en-zle", "prefix": ">>ukr<<"},
+    "uk>en": {"model": "opus-mt-tc-big-zle-en"},
+    "en>ar": {"model": "opus-mt-tc-big-en-ar", "prefix": ">>ara<<"},
+    "ar>en": {"model": "opus-mt-tc-big-ar-en"},
+    "en>ko": {"model": "opus-mt-tc-big-en-ko"},
+    "ko>en": {"model": "opus-mt-tc-big-ko-en"},
+    "en>zh-CN": {"model": "opus-mt-en-zh", "prefix": ">>cmn_Hans<<"},
+    "zh-CN>en": {"model": "opus-mt-zh-en"}
+  }
+}

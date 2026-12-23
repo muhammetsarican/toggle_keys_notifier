@@ -10,6 +10,9 @@ instead. The translation box has a Copy button for the clipboard.
 
 Text that is already in the target language (e.g. English with target "en") is translated
 to the second language instead (e.g. Turkish), so one shortcut covers TR -> EN and EN -> TR.
+
+With the "Offline" setting (translation_engine), offline_translator.py translates on this
+computer instead and nothing is sent; there is no fallback to the online services.
 """
 import json
 import os
@@ -314,9 +317,15 @@ def google_refused():
     return isinstance(refused_at, (int, float)) and 0 <= time.time() - refused_at < GOOGLE_RETRY_SECONDS
 
 
+def offline():
+    return app_config.load_settings()["translation_engine"] == "offline"
+
+
 def current_limit():
     """(limit, unit) of the service that will translate: Google 5000 characters, or MyMemory
-    500 bytes while Google is refusing requests."""
+    500 bytes while Google is refusing requests (offline: 5000 characters)."""
+    if offline():
+        return MAX_CHARS, "characters"
     return (MYMEMORY_MAX_BYTES, "bytes") if google_refused() else (MAX_CHARS, "characters")
 
 
@@ -329,13 +338,20 @@ def translate(text, target="en", alternative="tr"):
 
     If the text is already in `target`, it is translated to `alternative` instead.
     Google Translate is tried first, MyMemory when Google refuses. While Google keeps refusing
-    (it was refused within the last hour), MyMemory is tried first. Raises TranslatorError.
+    (it was refused within the last hour), MyMemory is tried first. Offline: only on this
+    computer (offline_translator). Raises TranslatorError.
     """
     settings = app_config.load_settings()
     if not settings["translation_enabled"]:
         raise TranslatorError(TURNED_OFF)
     if len(text) > MAX_CHARS:
         raise TranslatorError(f"The text is too long ({len(text)} characters; at most {MAX_CHARS}).")
+    if settings["translation_engine"] == "offline":
+        import offline_translator
+        try:
+            return offline_translator.translate(text, target, alternative)
+        except offline_translator.OfflineError as e:
+            raise TranslatorError(str(e)) from None
     errors = []
     order = (MYMEMORY, GOOGLE) if google_refused() else (GOOGLE, MYMEMORY)
     for service in order:
