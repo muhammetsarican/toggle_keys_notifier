@@ -46,8 +46,11 @@ OFFSET = (14, 18)          # from the pointer, so the button does not cover the 
 IGNORE_AFTER_CLICK = 15.0  # Windows: ignore clipboard changes (our own copy of the translation)
 # A clipboard manager (e.g. KDE's Klipper, "prevent empty clipboard") puts the old selection back
 # right after it was cleared, e.g. when the app it came from closes: that is not a new selection.
-# Klipper does it within ~4 ms; a person's next selection (e.g. the second click of a
-# double-click in a browser, which first clears the selection) takes at least ~100 ms.
+# Klipper does it within ~4 ms. But Firefox also clears its selection and sets the new one ~5 ms
+# later (double-click, triple-click, a new selection over an old one), so timing alone cannot
+# tell them apart: a selection within RESTORE_WINDOW of a clear is only ignored when it is the
+# text Klipper puts back: its newest history entry, i.e. the clipboard (Ctrl+C) content, or the
+# selection from before the clear. Compared by fingerprint; the text itself is not kept.
 RESTORE_WINDOW = 0.05
 TOO_LONG = "#b3261e"
 TOO_LONG_HOVER = "#8c1d18"
@@ -57,6 +60,14 @@ BUTTON_RADIUS = 8
 ICON_PATH = os.path.join(app_config.APP_DIR, "icons", "final", "translate.png")
 ICON_SIZE = 18
 GTK_START_TIMEOUT = 5.0
+# TKN_DEBUG=1: print every selection event and decision to stderr (never the selected text).
+DEBUG = bool(os.environ.get("TKN_DEBUG"))
+_T0 = time.monotonic()
+
+
+def _debug(*parts):
+    if DEBUG:
+        print(f"[selection {time.monotonic() - _T0:8.3f}]", *parts, file=sys.stderr, flush=True)
 ACCENT_HOVER = "#144870"
 
 
@@ -64,17 +75,36 @@ def _wayland():
     return platform.system() == "Linux" and bool(os.environ.get("WAYLAND_DISPLAY"))
 
 
-# Run by wl-paste for every selection change: prints "<state> <characters> <bytes>". The text (on
-# stdin) is only read for state "data", counted like translator.get_text() does (stripped), and
+# Run by wl-paste for every selection change: prints "<state> <characters> <bytes> <fingerprint>".
+# The text (on stdin) is only read for state "data", counted like translator.get_text() does
+# (stripped), fingerprinted (to recognise a clipboard manager putting the same text back) and
 # dropped.
-_COUNTER = ("import os,sys\n"
+_COUNTER = ("import os,sys,hashlib\n"
             "s=os.environ.get('CLIPBOARD_STATE','data')\n"
             "t=sys.stdin.buffer.read().decode('utf-8','replace').strip() if s=='data' else ''\n"
-            "print(s,len(t),len(t.encode('utf-8')),flush=True)\n")
+            "b=t.encode('utf-8')\n"
+            "print(s,len(t),len(b),hashlib.blake2b(b,digest_size=8).hexdigest(),flush=True)\n")
 
 
 def _watch_command():
     return ["wl-paste", "--primary", "--type", "text", "--watch", sys.executable, "-I", "-S", "-c", _COUNTER]
+
+
+def _fingerprint(data):
+    import hashlib
+    return hashlib.blake2b(data, digest_size=8).hexdigest()
+
+
+def _clipboard_fingerprint():
+    """Fingerprint of the clipboard's text (Wayland), like the counter's; None if unavailable."""
+    try:
+        result = subprocess.run(["wl-paste", "--no-newline", "--type", "text"], capture_output=True,
+                                timeout=1, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return _fingerprint(result.stdout.decode("utf-8", "replace").strip().encode("utf-8"))
 
 
 def _count(text):
@@ -144,7 +174,8 @@ class _WaylandWatch:
                 continue
             numbers = [int(p) for p in parts[1:3] if p.isdigit()]
             count = tuple(numbers) if len(numbers) == 2 else None
-            self.events.put((parts[0], count, time.monotonic()))
+            fingerprint = parts[3] if len(parts) > 3 else None
+            self.events.put((parts[0], count, time.monotonic(), fingerprint))
 
     def stop(self):
         if self.proc is not None:
@@ -176,8 +207,8 @@ class _X11Watch:
                 event = d.next_event()
                 # an XFIXES sub-event: extension_event.SetSelectionOwnerNotify is (type, sub_code)
                 if (event.type, getattr(event, "sub_code", None)) == d.extension_event.SetSelectionOwnerNotify:
-                    self.events.put(("clear", 0, time.monotonic()) if event.owner == X.NONE
-                                    else ("data", None, time.monotonic()))
+                    self.events.put(("clear", 0, time.monotonic(), None) if event.owner == X.NONE
+                                    else ("data", None, time.monotonic(), None))
         d.close()
 
     def stop(self):
@@ -202,7 +233,7 @@ class _WindowsWatch:
         if number != self._last:
             self._last = number
             if time.monotonic() >= self.ignore_until:
-                self.events.put(("data", None, time.monotonic()))   # counted from the clipboard later
+                self.events.put(("data", None, time.monotonic(), None))   # counted from the clipboard later
 
     def stop(self):
         pass
@@ -319,6 +350,8 @@ class SelectionButton:
         self._hovered = False
         self._query_id = 0
         self._cleared_at = 0.0
+        self._fingerprint = None          # of the latest selection
+        self._before_clear = None         # fingerprint of the selection before the latest clear
         self._count = None   # (characters, bytes) of the selection (None: count when settled)
         self._gtk = None     # GTK button helper (Linux), else the CustomTkinter button
         self.ui_events = queue.Queue()   # click / enter / leave from the GTK helper
@@ -370,35 +403,53 @@ class SelectionButton:
         if isinstance(self._watch, _WindowsWatch):
             self._watch.poll()
         while not self.events.empty():
-            state, count, arrived = self.events.get_nowait()
+            state, count, arrived, fingerprint = self.events.get_nowait()
+            restored = False
+            if state == "data" and arrived - self._cleared_at <= RESTORE_WINDOW:
+                restored = (fingerprint is None or fingerprint == self._before_clear
+                            or fingerprint == _clipboard_fingerprint())
+            _debug(f"event {state} count={count} (arrived {time.monotonic() - arrived:.3f} s ago,"
+                   f" {arrived - self._cleared_at:.3f} s after the last clear)"
+                   + (f" -> {'restored by the clipboard manager' if restored else 'a new selection'}"
+                      if state == "data" and arrived - self._cleared_at <= RESTORE_WINDOW else ""))
             if self._debounce_job is not None:
                 self.root.after_cancel(self._debounce_job)
                 self._debounce_job = None
             if state != "data":  # sensitive / nil / clear: no button
+                if state in ("nil", "clear"):
+                    self._before_clear = self._fingerprint
+                self._fingerprint = None
                 self._cleared_at = arrived
-                self.hide()
-            elif arrived - self._cleared_at <= RESTORE_WINDOW:
+                self.hide(f"selection {state}")
+                continue
+            self._fingerprint = fingerprint
+            if restored:
+                _debug("  -> ignored: clipboard-manager restore")
                 pass  # a clipboard manager put the old selection back: not a new selection
             elif count is not None and count[0] == 0:  # only spaces, nothing to translate
-                self.hide()
+                self.hide("empty selection")
             else:
+                _debug(f"  -> waiting {DEBOUNCE_MS} ms for the selection to settle")
                 # Stays visible if it already is (browsers may report a selection twice); it is
                 # moved and updated once the selection has settled.
                 self._count = count
                 self._debounce_job = self.root.after(DEBOUNCE_MS, self._selection_settled)
         while not self.ui_events.empty():
             event = self.ui_events.get_nowait()
+            _debug(f"button {event}")
             if event == "click":
                 self._clicked()
             elif event in ("enter", "leave"):
                 self._hovered = event == "enter"
         while not self.pointers.empty():
             query_id, point = self.pointers.get_nowait()
+            _debug(f"pointer {point} (query {query_id}, latest {self._query_id})")
             if query_id == self._query_id:
                 self._show(point)
 
     def _selection_settled(self):
         self._debounce_job = None
+        _debug(f"settled, count={self._count}")
         if self._count is None:  # X11 / Windows: count now (Tk thread), then forget the text
             if isinstance(self._watch, _WindowsWatch):
                 text = self._tk_text(clipboard=True)
@@ -407,7 +458,7 @@ class SelectionButton:
             self._count = _count(text)
             del text
             if self._count[0] == 0:
-                self.hide()
+                self.hide("empty selection")
                 return
         self._query_id += 1
         if self._kwin is not None:
@@ -464,6 +515,7 @@ class SelectionButton:
         if not self.running:
             return
         text, red, tooltip = self._label_info()
+        _debug(f"show at {point}: {tooltip!r}{' (red)' if red else ''} via {'GTK' if self._gtk else 'Tk'}")
         if self._gtk is not None and self._gtk.alive():
             monitors = position.list_monitors()
             if point is not None:
@@ -532,9 +584,11 @@ class SelectionButton:
         if self._hovered:
             self._hide_job = self.root.after(1000, self._hide_when_idle)
             return
-        self.hide()
+        self.hide("timeout")
 
-    def hide(self):
+    def hide(self, reason=""):
+        if reason and self.visible:
+            _debug(f"hide: {reason}")
         if self._hide_job is not None:
             self.root.after_cancel(self._hide_job)
             self._hide_job = None
@@ -553,7 +607,7 @@ class SelectionButton:
     def _clicked(self):
         if getattr(self, "too_long", False):
             return  # the translation services refuse it; the label says so
-        self.hide()
+        self.hide("clicked")
         if isinstance(self._watch, _WindowsWatch):
             # the translation is copied to the clipboard: that is not a new selection
             self._watch.ignore_until = time.monotonic() + IGNORE_AFTER_CLICK

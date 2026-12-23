@@ -15,6 +15,9 @@ Please include:
 - the log:
   - Linux: `journalctl --user -u toggle_keys_notifier.service -n 100`
   - Windows: `%APPDATA%\toggle_keys_notifier\log.txt`
+- for problems with the **Translate button** (next to selected text): run the notifier from the
+  source code with `TKN_DEBUG=1 .venv/bin/python main.py` and include its `[selection …]` lines.
+  They show each selection event and decision, but never the selected text.
 
 ## Running it from the source code
 
