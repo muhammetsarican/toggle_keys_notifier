@@ -42,6 +42,7 @@ GOOGLE = "Google Translate"
 MYMEMORY = "MyMemory"
 # When Google refuses a request, go straight to MyMemory for this long, then try Google again.
 GOOGLE_RETRY_SECONDS = 3600
+TURNED_OFF = "Translation is turned off. Turn it on in the menu: Settings → Translate selection."
 
 LANGUAGES = {
     "en": "English",
@@ -330,6 +331,9 @@ def translate(text, target="en", alternative="tr"):
     Google Translate is tried first, MyMemory when Google refuses. While Google keeps refusing
     (it was refused within the last hour), MyMemory is tried first. Raises TranslatorError.
     """
+    settings = app_config.load_settings()
+    if not settings["translation_enabled"]:
+        raise TranslatorError(TURNED_OFF)
     if len(text) > MAX_CHARS:
         raise TranslatorError(f"The text is too long ({len(text)} characters; at most {MAX_CHARS}).")
     errors = []

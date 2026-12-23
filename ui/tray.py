@@ -94,7 +94,8 @@ class Tray:
             image = Image.open(os.path.join(app_config.APP_DIR, "icons", "final", "light", "default.png"))
             menu = pystray.Menu(
                 pystray.MenuItem("Open menu", lambda icon, item: self.actions.put(OPEN_MENU), default=True),
-                pystray.MenuItem("Translate selection", lambda icon, item: self.actions.put(TRANSLATE)),
+                pystray.MenuItem("Translate selection", lambda icon, item: self.actions.put(TRANSLATE),
+                                 visible=lambda item: app_config.load_settings()["translation_enabled"]),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Quit", lambda icon, item: self.actions.put(QUIT)),
             )
@@ -105,6 +106,14 @@ class Tray:
             return False
         threading.Thread(target=self._run, args=(self._icon,), name="tray", daemon=True).start()
         return True
+
+    def refresh_menu(self):
+        """Show or hide menu items after a setting changed (e.g. translation turned on)."""
+        if self._icon is not None:
+            try:
+                self._icon.update_menu()
+            except Exception as e:
+                app_config.log("could not update the tray menu:", e)
 
     def _run(self, icon):
         try:

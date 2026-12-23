@@ -97,6 +97,10 @@ class uiCreate(ctk.CTk):
             elif not wanted and self._tray.running:
                 self._tray.stop()
             self._syncSelectionButton()
+            translation = bool(self.settings_watcher.get().get("translation_enabled", False))
+            if translation != getattr(self, "_translationShown", None):
+                self._translationShown = translation
+                self._tray.refresh_menu()
         self._polls += 1
         while not self._tray.actions.empty():
             action = self._tray.actions.get_nowait()
@@ -110,8 +114,10 @@ class uiCreate(ctk.CTk):
         return False
 
     def _syncSelectionButton(self):
-        """Follow the "selection_button" setting (started only when switched on)."""
-        wanted = bool(self.settings_watcher.get().get("selection_button", False))
+        """Follow the "selection_button" setting (started only when switched on, and only while
+        translation is turned on)."""
+        settings = self.settings_watcher.get()
+        wanted = bool(settings.get("translation_enabled", False) and settings.get("selection_button", False))
         running = self._selection is not None and self._selection.running
         if wanted and not running and not getattr(self, "_selectionFailed", False):
             from ui.selection_button import SelectionButton

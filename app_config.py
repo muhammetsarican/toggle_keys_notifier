@@ -61,6 +61,9 @@ DEFAULT_SETTINGS = {
     "play_sound": False,
     # Show the notifier's tray icon (with "Open menu" and "Quit").
     "tray_icon": True,
+    # Translate selection (translate.py, the Translate button, the tray item): off by default.
+    # While off, nothing is translated or sent anywhere.
+    "translation_enabled": False,
     # Translate selection (translate.py): target language, and the language used instead when
     # the text is already in the target language (codes from translator.LANGUAGES).
     "translate_to": "en",
@@ -221,6 +224,9 @@ def load_settings():
             # 1.2.0 stored a single "monitor"; carry it over to the "monitors" list.
             if "monitors" not in data and isinstance(data.get("monitor"), str):
                 data["monitors"] = [data["monitor"]]
+            # Before 1.10.0's switch, turning on the Translate button meant using translation.
+            if "translation_enabled" not in data and data.get("selection_button") is True:
+                data["translation_enabled"] = True
             for key, default in DEFAULT_SETTINGS.items():
                 value = data.get(key)
                 # Exact type match, so e.g. true is not accepted as a number.

@@ -220,11 +220,28 @@ class SettingsTab(ctk.CTkFrame):
         self._build_translate_section()
 
     def _build_translate_section(self):
-        """Languages of "Translate selection" (translate.py, run with a keyboard shortcut)."""
+        """Translate selection (translate.py, the Translate button, the tray item): off by default.
+        Its options are shown only while it is turned on."""
         card = self._card(3)
-        self._section_title(card, "Translate selection", 13)
-        row = ctk.CTkFrame(card, fg_color="transparent")
-        row.grid(row=14, column=0, padx=16, sticky="ew")
+        header = ctk.CTkFrame(card, fg_color="transparent")
+        header.grid(row=0, column=0, padx=16, pady=(10, 6), sticky="ew")
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(header, text="Translate selection", font=ctk.CTkFont(size=16, weight="bold"), anchor="w"
+                     ).grid(row=0, column=0, sticky="w")
+        self.translation_var = ctk.BooleanVar(value=self.settings["translation_enabled"])
+        ctk.CTkSwitch(header, text="", width=46, variable=self.translation_var,
+                      command=self._on_translation_toggled).grid(row=0, column=1, sticky="e")
+
+        self.translation_off_note = ctk.CTkLabel(
+            card, text="Off. Turn it on to translate selected (or copied) text with a keyboard shortcut or a "
+                       "Translate button. Text is sent to online translators only while this is on.",
+            font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
+            wraplength=CANVAS_WIDTH)
+        self.translation_body = body = ctk.CTkFrame(card, fg_color="transparent")
+        body.grid_columnconfigure(0, weight=1)
+
+        row = ctk.CTkFrame(body, fg_color="transparent")
+        row.grid(row=0, column=0, padx=16, sticky="ew")
         names = list(translator.LANGUAGES.values())
         code_of = {name: code for code, name in translator.LANGUAGES.items()}
         for column, (label, key) in enumerate((("Translate to", "translate_to"),
@@ -234,18 +251,11 @@ class SettingsTab(ctk.CTkFrame):
                                      command=lambda name, k=key: self._update_settings(**{k: code_of[name]}))
             menu.set(translator.LANGUAGES.get(self.settings[key], self.settings[key]))
             menu.grid(row=0, column=column * 2 + 1)
-        command = " ".join(f'"{part}"' if " " in part else part for part in tray.translate_command())
-        ctk.CTkLabel(card, text="Select (or copy) text and press your keyboard shortcut for it: the translation is "
-                                "shown with a Copy button. Nothing is read while you type. The text is sent "
-                                "to Google Translate, or to MyMemory when Google refuses. "
-                                f"Command for the shortcut: {command}",
-                     font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
-                     wraplength=CANVAS_WIDTH).grid(row=16, column=0, padx=16, pady=(8, 14), sticky="w")
 
         # "Translate" button next to selected text; whether it works here is checked in the
-        # background (it takes a moment on Wayland).
-        selection = ctk.CTkFrame(card, fg_color="transparent")
-        selection.grid(row=15, column=0, padx=16, pady=(10, 0), sticky="ew")
+        # background (it takes a moment on Wayland), the first time the options are shown.
+        selection = ctk.CTkFrame(body, fg_color="transparent")
+        selection.grid(row=1, column=0, padx=16, pady=(10, 0), sticky="ew")
         self.selection_var = ctk.BooleanVar(value=self.settings["selection_button"])
         text = ("Show a Translate button when text is copied" if platform.system() == "Windows"
                 else "Show a Translate button next to selected text")
@@ -264,10 +274,37 @@ class SettingsTab(ctk.CTkFrame):
                                            text_color=COLOR_DIM_TEXT)
         self.selection_note.grid(row=0, column=2, padx=(12, 0), sticky="w")
         self._selection_support = None
-        threading.Thread(target=self._check_selection_support, daemon=False).start()  # not daemon: the probe ends its watch process
-        self.after(200, self._show_selection_support)
+        self._selection_checking = False
 
-        self._build_mymemory_row(card, 17)
+        command = " ".join(f'"{part}"' if " " in part else part for part in tray.translate_command())
+        ctk.CTkLabel(body, text="Select (or copy) text and press your keyboard shortcut for it: the translation is "
+                                "shown with a Copy button. Nothing is read while you type. The text is sent "
+                                "to Google Translate, or to MyMemory when Google refuses. "
+                                f"Command for the shortcut: {command}",
+                     font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
+                     wraplength=CANVAS_WIDTH).grid(row=2, column=0, padx=16, pady=(8, 14), sticky="w")
+
+        self._build_mymemory_row(body, 3)
+        self._show_translation_options()
+
+    def _on_translation_toggled(self):
+        self._update_settings(translation_enabled=bool(self.translation_var.get()))
+        self._show_translation_options()
+        self._on_layout_change()
+
+    def _show_translation_options(self):
+        """The options while translation is on; a one-line note while it is off."""
+        if self.translation_var.get():
+            self.translation_off_note.grid_remove()
+            self.translation_body.grid(row=1, column=0, sticky="ew")
+            if self._selection_support is None and not self._selection_checking:
+                self._selection_checking = True
+                # Not daemon: the probe ends its watch process.
+                threading.Thread(target=self._check_selection_support, daemon=False).start()
+                self.after(200, self._show_selection_support)
+        else:
+            self.translation_body.grid_remove()
+            self.translation_off_note.grid(row=1, column=0, padx=16, pady=(0, 14), sticky="w")
 
     def _build_mymemory_row(self, parent, row):
         """Optional email for MyMemory's higher free limit, and an estimate of what is left today."""
