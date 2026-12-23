@@ -199,7 +199,7 @@ class GtkTranslateBox:
         self.copy_button.set_label("Copy")
         self.result.set_text(translation)
         self._set_class(self.result, "dim", False)
-        self.footer.set_text(f"{service} · from the {self.source}\n{self._preview(self.text)}")
+        self.footer.set_text(f"{translator.service_note(service)} · from the {self.source}\n{self._preview(self.text)}")
         self.copy_button.show()
         self.swap_button.show()
         self._place()

@@ -14,9 +14,11 @@ to the second language instead (e.g. Turkish), so one shortcut covers TR -> EN a
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -24,9 +26,16 @@ import app_config
 
 # Google Translate refuses longer texts in one request.
 MAX_CHARS = 5000
-# MyMemory accepts at most 500 bytes per request (anonymous use: about 5000 characters a day).
+# MyMemory accepts at most 500 bytes per request.
 MYMEMORY_MAX_BYTES = 500
 MYMEMORY_URL = "https://api.mymemory.translated.net/get"
+MYMEMORY_LIMITS_URL = "https://mymemory.translated.net/doc/usagelimits.php"
+# Free characters a day: anonymous, and with an email address (the "de" parameter; no account
+# needed). MyMemory does not report what is left, so the app counts what it sends (state.json).
+MYMEMORY_DAILY_LIMIT = 5000
+MYMEMORY_DAILY_LIMIT_EMAIL = 50000
+DAY = 24 * 3600
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HTTP_TIMEOUT = 15
 TOOL_TIMEOUT = 3
 GOOGLE = "Google Translate"
@@ -174,25 +183,113 @@ def _google(text, target):
     return result
 
 
+def mymemory_email(settings=None):
+    """The email address for MyMemory's higher limit (settings), or "" if none is set."""
+    email = (settings or app_config.load_settings()).get("mymemory_email", "").strip()
+    return email if EMAIL_PATTERN.match(email) else ""
+
+
+def mymemory_daily_limit(settings=None):
+    return MYMEMORY_DAILY_LIMIT_EMAIL if mymemory_email(settings) else MYMEMORY_DAILY_LIMIT
+
+
+def _mymemory_log(state=None):
+    """[[time, characters], ...] sent to MyMemory in the last 24 hours."""
+    now = time.time()
+    log = (state or app_config.load_state()).get("mymemory_usage")
+    if not isinstance(log, list):
+        return []
+    return [entry for entry in log if isinstance(entry, list) and len(entry) == 2
+            and all(isinstance(v, (int, float)) for v in entry) and 0 <= now - entry[0] < DAY]
+
+
+def _record_mymemory_use(characters):
+    app_config.update_state(mymemory_usage=_mymemory_log() + [[time.time(), characters]])
+
+
+def mymemory_remaining(settings=None):
+    """(characters left, daily limit, time it is available again or None).
+
+    An estimate: MyMemory does not report usage, so this counts what this computer sent in the
+    last 24 hours. When MyMemory says the limit is used up, it is 0 until the time it gives."""
+    state = app_config.load_state()
+    limit = mymemory_daily_limit(settings)
+    blocked_until = state.get("mymemory_blocked_until")
+    if isinstance(blocked_until, (int, float)) and blocked_until > time.time():
+        return 0, limit, blocked_until
+    log = _mymemory_log(state)
+    left = max(0, limit - sum(characters for _t, characters in log))
+    # Without MyMemory's word, "used up" frees up when the oldest counted request is 24 h old.
+    again = (min(t for t, _c in log) + DAY) if left == 0 and log else None
+    return left, limit, again
+
+
+def _duration(seconds):
+    minutes = max(1, round(seconds / 60))
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+
+
+def mymemory_status(settings=None):
+    """Short text for the menu and the translation box, e.g. "about 4,210 of 5,000 characters
+    left today"."""
+    left, limit, again = mymemory_remaining(settings)
+    if left == 0 and again:
+        return f"Daily limit used up, available again in {_duration(again - time.time())}"
+    return f"about {left:,} of {limit:,} characters left today"
+
+
+def service_note(service):
+    """Footer of the translation box: the service, with MyMemory's estimate of what is left."""
+    return f"{service} ({mymemory_status()})" if service == MYMEMORY else service
+
+
+def _quota_used_up(message):
+    """MyMemory's "YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN
+    23 HOURS 59 MINUTES 10 SECONDS ..." -> the time it is available again (or in 24 h)."""
+    match = re.search(r"(\d+)\s*HOURS?\s*(\d+)\s*MINUTES?\s*(\d+)\s*SECONDS?", message.upper())
+    wait = int(match[1]) * 3600 + int(match[2]) * 60 + int(match[3]) if match else DAY
+    again = time.time() + wait
+    app_config.update_state(mymemory_blocked_until=again)
+    return TranslatorError(f"{MYMEMORY}: the free daily limit is used up, "
+                           f"available again in {_duration(wait)}"
+                           + ("" if mymemory_email() else
+                              ". Add your email in the menu (Translate) for 10 times more"))
+
+
 def _mymemory(text, target):
     """Translation from MyMemory (detects the source language). Raises _SameLanguage."""
     if len(text.encode("utf-8")) > MYMEMORY_MAX_BYTES:
         raise TranslatorError(f"{MYMEMORY}: the text is too long (at most {MYMEMORY_MAX_BYTES} bytes)")
-    url = MYMEMORY_URL + "?" + urllib.parse.urlencode({"q": text, "langpair": f"Autodetect|{target}"})
+    params = {"q": text, "langpair": f"Autodetect|{target}"}
+    email = mymemory_email()
+    if email:
+        params["de"] = email
+    url = MYMEMORY_URL + "?" + urllib.parse.urlencode(params)
     request = urllib.request.Request(url, headers={"User-Agent": "toggle-keys-notifier"})
     try:
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
-            data = json.loads(response.read().decode("utf-8"))
+            body = response.read()
+    except urllib.error.HTTPError as e:
+        # The daily limit comes as HTTP 429 with the explanation in the JSON body.
+        body = e.read()
+        if not body:
+            raise TranslatorError(f"{MYMEMORY}: {e}") from None
     except Exception as e:
         raise TranslatorError(f"{MYMEMORY}: {e}") from None
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except ValueError:
+        raise TranslatorError(f"{MYMEMORY}: unexpected answer") from None
     status = str(data.get("responseStatus"))
     result = (data.get("responseData") or {}).get("translatedText") or ""
+    if data.get("quotaFinished") or "USED ALL AVAILABLE FREE TRANSLATIONS" in result.upper():
+        raise _quota_used_up(result)
+    app_config.update_state(mymemory_blocked_until=None)
+    _record_mymemory_use(len(text))
     if status == "403" and "DISTINCT LANGUAGES" in result.upper():
         raise _SameLanguage()
-    if data.get("quotaFinished"):
-        raise TranslatorError(f"{MYMEMORY}: the free daily limit is used up")
     if status != "200" or not result:
-        raise TranslatorError(f"{MYMEMORY}: {result or 'no translation'}")
+        raise TranslatorError(f"{MYMEMORY}: {result or data.get('responseDetails') or 'no translation'}")
     return result
 
 

@@ -21,6 +21,10 @@ APP_NAME = "Toggle Keys Notifier"
 AUTHOR = "Muhammet Sarican"
 REPO_URL = "https://github.com/muhammetsarican/toggle_keys_notifier"
 WEBSITE_URL = "https://togglekeys.freehour.dev"
+# Website page about the translators' free limits and MyMemory's email option (linked from the menu).
+TRANSLATION_HELP_URL = WEBSITE_URL + "/translation-limits.html"
+# MyMemory has no sign-up page of its own: its "Log in" box sends new users to a Translated account.
+MYMEMORY_SIGNUP_URL = "https://translated.com/top/sign-up?ref=mm"
 FEEDBACK_EMAIL = "muhammetsarican@gmail.com"
 LICENSE = "MIT"
 # Names of the Windows programs (made by build_windows.ps1).
@@ -61,6 +65,9 @@ DEFAULT_SETTINGS = {
     # the text is already in the target language (codes from translator.LANGUAGES).
     "translate_to": "en",
     "translate_alt": "tr",
+    # Email address sent to MyMemory (the fallback translator) for its higher free limit:
+    # 50,000 instead of 5,000 characters a day. No account needed; "" = none.
+    "mymemory_email": "",
     # Show a "Translate" button next to the mouse pointer when text is selected (copied on Windows).
     "selection_button": False,
     # What the Translate button shows: "icon_text" (文A icon + "Translate · 40/500") or "icon".

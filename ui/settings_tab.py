@@ -4,6 +4,7 @@ import platform
 import subprocess
 import threading
 import tkinter
+import webbrowser
 
 import customtkinter as ctk
 from PIL import Image
@@ -34,6 +35,8 @@ CARD_COLOR = ("#e1e1e1", "#2b2b2b")     # (light theme, dark theme)
 MONITOR_RADIUS = 8
 COLOR_WARNING = ("#b06a00", "#e0a050")   # (light theme, dark theme)
 COLOR_DIM_TEXT = ("gray35", "gray70")
+COLOR_LINK = "#4a9eda"
+COLOR_ERROR = ("#c0392b", "#e57373")
 THEME_LABELS = {"dark": "Dark", "light": "Light"}
 # Monitor map colours per theme (the canvas background matches the window background).
 PALETTES = {
@@ -263,6 +266,58 @@ class SettingsTab(ctk.CTkFrame):
         self._selection_support = None
         threading.Thread(target=self._check_selection_support, daemon=False).start()  # not daemon: the probe ends its watch process
         self.after(200, self._show_selection_support)
+
+        self._build_mymemory_row(card, 17)
+
+    def _build_mymemory_row(self, parent, row):
+        """Optional email for MyMemory's higher free limit, and an estimate of what is left today."""
+        frame = ctk.CTkFrame(parent, fg_color="transparent")
+        frame.grid(row=row, column=0, padx=16, pady=(0, 14), sticky="ew")
+        frame.grid_columnconfigure(2, weight=1)
+        ctk.CTkLabel(frame, text="MyMemory email").grid(row=0, column=0, padx=(0, 8), sticky="w")
+        self.email_entry = ctk.CTkEntry(frame, width=260, placeholder_text="optional, for 50,000 characters a day")
+        if self.settings["mymemory_email"]:
+            self.email_entry.insert(0, self.settings["mymemory_email"])
+        self.email_entry.grid(row=0, column=1, sticky="w")
+        self.email_entry.bind("<Return>", lambda _e: self._on_email_changed())
+        self.email_entry.bind("<FocusOut>", lambda _e: self._on_email_changed())
+        self.email_status = ctk.CTkLabel(frame, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT,
+                                         anchor="w")
+        self.email_status.grid(row=0, column=2, padx=(12, 0), sticky="w")
+        ctk.CTkLabel(frame, text="MyMemory, used when Google refuses, translates 5,000 characters a day for free, "
+                                 "or 50,000 with your email address (an account is optional; the address is sent to "
+                                 "MyMemory with each request).",
+                     font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left", anchor="w",
+                     wraplength=CANVAS_WIDTH).grid(row=1, column=0, columnspan=3, pady=(6, 0), sticky="w")
+        links = ctk.CTkFrame(frame, fg_color="transparent")
+        links.grid(row=2, column=0, columnspan=3, sticky="w")
+        for column, (text, url) in enumerate((("How the limits work ↗", app_config.TRANSLATION_HELP_URL),
+                                              ("Create a MyMemory account ↗", app_config.MYMEMORY_SIGNUP_URL))):
+            link = ctk.CTkLabel(links, text=text, font=ctk.CTkFont(size=11, underline=True),
+                                text_color=COLOR_LINK, cursor="hand2", anchor="w")
+            link.grid(row=0, column=column, padx=(0, 18), sticky="w")
+            link.bind("<Button-1>", lambda _e, url=url: webbrowser.open(url))
+        self._show_mymemory_status()
+        return frame
+
+    def _on_email_changed(self):
+        email = self.email_entry.get().strip()
+        if email and not translator.EMAIL_PATTERN.match(email):
+            self.email_status.configure(text="Not a valid email address", text_color=COLOR_ERROR)
+            return
+        if email != app_config.load_settings()["mymemory_email"]:
+            self._update_settings(mymemory_email=email)
+        self._show_mymemory_status()
+
+    def _show_mymemory_status(self):
+        """Left today (estimate), refreshed every minute while the menu is open."""
+        if not self.winfo_exists():
+            return
+        status = translator.mymemory_status(app_config.load_settings())
+        self.email_status.configure(text=status[:1].upper() + status[1:], text_color=COLOR_DIM_TEXT)
+        if getattr(self, "_mymemory_job", None):
+            self.after_cancel(self._mymemory_job)
+        self._mymemory_job = self.after(60000, self._show_mymemory_status)
 
     def _check_selection_support(self):
         from ui import selection_button

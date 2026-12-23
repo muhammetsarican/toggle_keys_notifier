@@ -137,7 +137,7 @@ class TranslateBox(ctk.CTk):
         self.copy_button.grid(row=0, column=1, padx=(6, 0))
         self.swap_button.grid(row=0, column=2, padx=(6, 0))
         self.result.configure(text=translation, text_color=self.colours["text"])
-        self.footer.configure(text=f"{service} · from the {self.source}\n{self._preview(self.text)}")
+        self.footer.configure(text=f"{translator.service_note(service)} · from the {self.source}\n{self._preview(self.text)}")
         self._place()
         self._schedule_hide(min(MAX_SHOW_MS, BASE_SHOW_MS + PER_CHAR_MS * len(translation)))
 

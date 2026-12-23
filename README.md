@@ -257,7 +257,9 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
 
 **Privacy:**
 - Nothing you type is read or recorded. The app only reads the selection or clipboard at the moment you press the shortcut.
-- That text is sent to **Google Translate**, using [deep-translator](https://github.com/nidhaloff/deep-translator), free and without an API key. Google often refuses such keyless requests ("too many requests"), so the free [MyMemory](https://mymemory.translated.net) API is used then. After a refusal, MyMemory is used directly for an hour. MyMemory accepts up to 500 bytes per request and about 5000 characters a day without an account.
+- That text is sent to **Google Translate**, using [deep-translator](https://github.com/nidhaloff/deep-translator), free and without an API key. Google often refuses such keyless requests ("too many requests"), so the free [MyMemory](https://mymemory.translated.net) API is used then. After a refusal, MyMemory is used directly for an hour. MyMemory accepts up to 500 bytes per request and about 5000 characters a day.
+  - **More MyMemory translations:** enter an email address under **Menu → Translate selection → MyMemory email** to raise MyMemory's free limit from 5,000 to **50,000 characters a day**. An account is optional (if you want one, [create a MyMemory account](https://translated.com/top/sign-up?ref=mm) and enter the same address); MyMemory asks for the address so it can reach you about problems, and it is sent with each request to MyMemory. See [togglekeys.freehour.dev/translation-limits.html](https://togglekeys.freehour.dev/translation-limits.html).
+  - **What is left today:** MyMemory doesn't report it, so the app counts the characters it sent in the last 24 hours (in `state.json`) and shows an estimate in the menu and in the translation box. When MyMemory says the limit is used up, the box says when it is available again.
 - The box shows which service translated the text. Don't translate text you wouldn't want to send to these services.
 
 ## Updates (OTA)
