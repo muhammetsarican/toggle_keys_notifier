@@ -3,9 +3,10 @@
 Used on Windows, and on Linux when GTK is not available (ui/gtk_translate_window.py is used
 otherwise). It is a borderless window that takes the keyboard focus when it opens (Windows), so
 it closes when you click outside it; Escape closes it and Ctrl+C copies. It sits where the key
-popups appear (same screen and position settings),
-hides by itself after a while (not while the mouse is over it). The translation is copied to
-the clipboard only when its Copy button is clicked.
+popups appear (same screen and position settings). A translation stays until it is closed (✕,
+Escape or a click outside); short messages close by themselves after a few seconds (not while
+the mouse is over them). The translation is copied to the clipboard only when its Copy button
+is clicked.
 """
 import hashlib
 import platform
@@ -23,10 +24,7 @@ BOX_WIDTH = 420
 TEXT_WIDTH = BOX_WIDTH - 40
 SOURCE_PREVIEW_CHARS = 120
 POLL_MS = 100
-# Shown for this long, plus a little per character, at most MAX_SHOW_MS.
-BASE_SHOW_MS = 8000
-PER_CHAR_MS = 40
-MAX_SHOW_MS = 25000
+# Messages (errors, "turned off") close by themselves; a translation stays until it is closed.
 MESSAGE_SHOW_MS = 4000
 ACCENT = "#1f6aa5"
 ACCENT_HOVER = "#144870"
@@ -139,7 +137,7 @@ class TranslateBox(ctk.CTk):
         self.result.configure(text=translation, text_color=self.colours["text"])
         self.footer.configure(text=f"{translator.service_note(service)} · from the {self.source}\n{self._preview(self.text)}")
         self._place()
-        self._schedule_hide(min(MAX_SHOW_MS, BASE_SHOW_MS + PER_CHAR_MS * len(translation)))
+        self._cancel_hide()   # stays until closed (✕, Esc or a click outside)
 
     def _on_copy(self):
         """Copy the translation to the clipboard (only when asked)."""
@@ -153,16 +151,13 @@ class TranslateBox(ctk.CTk):
         self.copy_button.configure(text="Copied ✓")
         if not kept:  # Tk's clipboard on X11: only while this box is open
             self.footer.configure(text="Copied while this box is open. Install xclip or xsel to keep it after.")
-            self._schedule_hide(MAX_SHOW_MS)
         if self._copy_reset is not None:
             self.after_cancel(self._copy_reset)
         self._copy_reset = self.after(1500, lambda: self.copy_button.configure(text="Copy"))
 
     def _on_swap(self):
         """Translate the same text to the other language."""
-        if self._hide_job is not None:
-            self.after_cancel(self._hide_job)
-            self._hide_job = None
+        self._cancel_hide()
         self._start(self.other, None)
 
     # ------------------------------------------------------------------ #
@@ -225,9 +220,13 @@ class TranslateBox(ctk.CTk):
     def _set_hovered(self, hovered):
         self._hovered = hovered
 
-    def _schedule_hide(self, ms):
+    def _cancel_hide(self):
         if self._hide_job is not None:
             self.after_cancel(self._hide_job)
+            self._hide_job = None
+
+    def _schedule_hide(self, ms):
+        self._cancel_hide()
         self._hide_job = self.after(ms, self._hide_when_idle)
 
     def _hide_when_idle(self):

@@ -9,7 +9,8 @@ cannot be rounded; a GTK window gets a visual with an alpha channel. It runs thr
 The box takes the keyboard focus when it opens, so it can close when you click outside it:
 Wayland does not tell an app about clicks in other windows, but clicking elsewhere moves the
 focus away, and the box closes on that. Escape closes it too, and Ctrl+C copies the
-translation. It also closes by itself after a while unless the mouse is over it.
+translation, and so does its ✕ button. A translation stays until then; only short messages
+(errors, "turned off") close by themselves after a few seconds, unless the mouse is over them.
 """
 import hashlib
 import os
@@ -31,9 +32,7 @@ from ui import active_screen, position  # noqa: E402
 BOX_WIDTH = 420
 RADIUS = 12
 SOURCE_PREVIEW_CHARS = 120
-BASE_SHOW_MS = 8000
-PER_CHAR_MS = 40
-MAX_SHOW_MS = 25000
+# Messages (errors, "turned off") close by themselves; a translation stays until it is closed.
 MESSAGE_SHOW_MS = 4000
 FOCUS_GRACE = 0.4   # seconds after opening in which losing the focus is not "clicked outside"
 # Same colours as the key popups (ui/main.py THEMES) and the Tk box.
@@ -203,7 +202,7 @@ class GtkTranslateBox:
         self.copy_button.show()
         self.swap_button.show()
         self._place()
-        self._schedule_hide(min(MAX_SHOW_MS, BASE_SHOW_MS + PER_CHAR_MS * len(translation)))
+        self._cancel_hide()   # stays until closed (✕, Esc or a click outside)
         return False
 
     def _show_message(self, message, error=False):
