@@ -48,12 +48,13 @@ OFFSET = (14, 18)          # from the pointer, so the button does not cover the 
 OWN_COPY_WINDOW = 3.0
 # A clipboard manager (e.g. KDE's Klipper, "prevent empty clipboard") puts the old selection back
 # right after it was cleared, e.g. when the app it came from closes: that is not a new selection.
-# Klipper does it within ~4 ms. But Firefox also clears its selection and sets the new one ~5 ms
-# later (double-click, triple-click, a new selection over an old one), so timing alone cannot
-# tell them apart: a selection within RESTORE_WINDOW of a clear is only ignored when it is the
-# text Klipper puts back: its newest history entry, i.e. the clipboard (Ctrl+C) content, or the
-# selection from before the clear. Compared by fingerprint; the text itself is not kept.
-RESTORE_WINDOW = 0.05
+# Klipper usually does it within ~4 ms, but it was seen taking 84 ms on a busy system. Firefox
+# also clears its selection and sets the new one ~5-20 ms later (double-click, triple-click, a
+# new selection over an old one), so timing alone cannot tell them apart: a selection within
+# RESTORE_WINDOW of a clear is only ignored when it is the text Klipper puts back: its newest
+# history entry, i.e. the clipboard (Ctrl+C) content, or the selection from before the clear.
+# Compared by fingerprint; the text itself is not kept.
+RESTORE_WINDOW = 0.5
 TOO_LONG = "#b3261e"
 TOO_LONG_HOVER = "#8c1d18"
 PROBE_SECONDS = 0.5
