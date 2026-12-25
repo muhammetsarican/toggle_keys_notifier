@@ -20,6 +20,10 @@ Where the button appears: next to the mouse pointer, since no program can know w
 program's selected text is (with mouse selection the pointer is at its end). On KDE Wayland the
 pointer position comes from KWin (a tiny KWin script reports it over D-Bus); on X11 and Windows
 from Tk. Elsewhere it appears where the key popups appear.
+
+When it hides: a selection that is cancelled (clicked away) is not reported by the system (the
+text stays selected for middle-click pasting), so the button hides when the pointer moves away
+from it (KWin reports that on KDE Wayland; Tk on X11 and Windows), and after SHOW_MS at the latest.
 """
 import json
 import os
@@ -43,6 +47,7 @@ DEBOUNCE_MS = 450          # wait until the selection stops changing (dragging)
 SHOW_MS = 4000             # hidden again after this long (not while the mouse is over it)
 POINTER_TIMEOUT = 0.5      # seconds to wait for KWin's answer
 OFFSET = (14, 18)          # from the pointer, so the button does not cover the text
+AWAY_DISTANCE = 160        # px from where the button appeared: farther, and the button hides
 # The translation box's Copy button records its copy in state.json ("own_copy_at", "own_copy"):
 # a clipboard / selection change caused by it is not a new selection.
 OWN_COPY_WINDOW = 3.0
@@ -258,6 +263,7 @@ class _KWinPointer:
     PATH = "/dev/freehour/ToggleKeysNotifier/Pointer"
     XML = f"""<node><interface name="{INTERFACE}">
       <method name="Report"><arg type="i" name="x" direction="in"/><arg type="i" name="y" direction="in"/></method>
+      <method name="Away"><arg type="i" name="watch" direction="in"/></method>
     </interface></node>"""
 
     def __init__(self):
@@ -267,11 +273,15 @@ class _KWinPointer:
         self._ready = threading.Event()
         self._conn = None
         self.plugin = f"tkn_pointer_{os.getpid()}"
+        self.away_plugin = f"tkn_away_{os.getpid()}"
+        self.away = queue.Queue()      # watch numbers whose pointer moved away
+        self._away_jobs = queue.Queue()
         threading.Thread(target=self._serve, name="kwin-pointer", daemon=True).start()
         if not self._ready.wait(2) or self._conn is None:
             raise RuntimeError("could not connect to the session bus")
         if not self._kwin_running():
             raise RuntimeError("KWin is not running")
+        threading.Thread(target=self._away_worker, name="kwin-away", daemon=True).start()
 
     def _serve(self):
         Gio, GLib = self.Gio, self.GLib
@@ -294,6 +304,8 @@ class _KWinPointer:
     def _on_call(self, conn, sender, path, interface, method, params, invocation):
         if method == "Report":
             self._answer.put(tuple(params.unpack()))
+        elif method == "Away":
+            self.away.put(params.unpack()[0])
         invocation.return_value(None)
 
     def _call(self, path, interface, method, args=None, reply=None):
@@ -310,6 +322,64 @@ class _KWinPointer:
             return True
         except Exception:
             return False
+
+    def watch_away(self, watch, x, y, distance):
+        """Report `watch` (to .away) once the pointer is more than `distance` px from (x, y).
+        A KWin script listens for pointer moves, so nothing is polled; stop_watch() removes it."""
+        self._away_jobs.put((watch, x, y, distance))
+
+    def stop_watch(self):
+        self._away_jobs.put(None)
+
+    def close(self):
+        """Remove the "away" script now (the app is stopping; the worker may not get to it)."""
+        self._away_jobs.put(None)
+        try:
+            self._call("/Scripting", "org.kde.kwin.Scripting", "unloadScript",
+                       self.GLib.Variant("(s)", (self.away_plugin,)), "(b)")
+        except Exception:
+            pass
+
+    def _away_worker(self):
+        """Loads and unloads the "away" script in order, off the Tk thread (D-Bus calls)."""
+        GLib = self.GLib
+        scripting = ("/Scripting", "org.kde.kwin.Scripting")
+        loaded = False
+        while True:
+            job = self._away_jobs.get()
+            while not self._away_jobs.empty():   # only the latest wish counts
+                job = self._away_jobs.get_nowait()
+            try:
+                if loaded:
+                    self._call(*scripting, "unloadScript", GLib.Variant("(s)", (self.away_plugin,)), "(b)")
+                    loaded = False
+                if job is None:
+                    continue
+                watch, x, y, distance = job
+                script = (f"var done = false;\n"
+                          f"function check() {{\n"
+                          f"    if (done) return;\n"
+                          f"    var p = workspace.cursorPos, dx = p.x - ({int(x)}), dy = p.y - ({int(y)});\n"
+                          f"    if (dx * dx + dy * dy > {int(distance) ** 2}) {{\n"
+                          f"        done = true;\n"
+                          f'        callDBus("{self._conn.get_unique_name()}", "{self.PATH}", "{self.INTERFACE}",'
+                          f' "Away", {int(watch)});\n'
+                          f"    }}\n"
+                          f"}}\n"
+                          f"workspace.cursorPosChanged.connect(check);\n")
+                fd, path = tempfile.mkstemp(prefix="tkn-away-", suffix=".js")
+                try:
+                    with os.fdopen(fd, "w") as f:
+                        f.write(script)
+                    (script_id,) = self._call(*scripting, "loadScript",
+                                              GLib.Variant("(ss)", (path, self.away_plugin)), "(i)")
+                    if script_id >= 0:
+                        loaded = True
+                        self._call(f"/Scripting/Script{script_id}", "org.kde.kwin.Script", "run")
+                finally:
+                    os.unlink(path)
+            except Exception as e:
+                app_config.log("selection button: could not watch the pointer:", e)
 
     def query(self):
         """(x, y) of the pointer, or None."""
@@ -360,6 +430,8 @@ class SelectionButton:
         self._hide_job = None
         self._hovered = False
         self._query_id = 0
+        self._anchor = None   # pointer position where the button appeared (None: unknown)
+        self._away_watch = 0  # number of the KWin "away" watch for the button shown now
         self._cleared_at = 0.0
         self._fingerprint = None          # of the latest selection
         self._before_clear = None         # fingerprint of the selection before the latest clear
@@ -403,6 +475,8 @@ class SelectionButton:
         self._watch = None
         self.running = False
         self.hide()
+        if self._kwin is not None:
+            self._kwin.close()
         if self._gtk is not None:
             self._gtk.close()
             self._gtk = None
@@ -455,6 +529,7 @@ class SelectionButton:
                 self._clicked()
             elif event in ("enter", "leave"):
                 self._hovered = event == "enter"
+        self._check_pointer_away()
         while not self.pointers.empty():
             query_id, point = self.pointers.get_nowait()
             _debug(f"pointer {point} (query {query_id}, latest {self._query_id})")
@@ -547,6 +622,29 @@ class SelectionButton:
         else:
             self._show_tk(point, text, red)
         self._schedule_hide(SHOW_MS)
+        self._anchor = point
+        if point is not None and self._kwin is not None:
+            self._away_watch += 1
+            self._kwin.watch_away(self._away_watch, point[0], point[1], AWAY_DISTANCE)
+
+    def _check_pointer_away(self):
+        """Hide the button once the pointer has moved away from it (not while it is over it)."""
+        if self._anchor is None or self._hovered:
+            return
+        if self._kwin is not None:
+            away = False
+            while not self._kwin.away.empty():
+                away = self._kwin.away.get_nowait() == self._away_watch or away
+        elif _wayland():
+            return  # the pointer position is not known here: only the timeout hides it
+        else:
+            try:
+                x, y = self.root.winfo_pointerxy()
+            except Exception:
+                return
+            away = (x - self._anchor[0]) ** 2 + (y - self._anchor[1]) ** 2 > AWAY_DISTANCE ** 2
+        if away:
+            self.hide("pointer moved away")
 
     # CustomTkinter button: Windows (rounded with SetWindowRgn), X11 (rounded with SHAPE), and
     # Linux without GTK (square on Wayland).
@@ -611,6 +709,10 @@ class SelectionButton:
         if self._window is not None:
             self._window.withdraw()
         self._hovered = False
+        if self._anchor is not None:
+            self._anchor = None
+            if self._kwin is not None:
+                self._kwin.stop_watch()
 
     @property
     def visible(self):
