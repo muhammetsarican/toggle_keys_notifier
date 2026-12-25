@@ -15,6 +15,13 @@ TRAY_SYNC_POLLS = 20
 POPUP_DURATION_MS = 3000
 UPDATED_POPUP_DURATION_MS = 6000
 
+# CustomTkinter checks the system theme every 30 ms and the screen scaling every 100 ms for as
+# long as a window exists. The theme is always set to dark or light here (never "system"), and
+# on Linux the scaling is not detected (always 1), so check rarely: these were two thirds of the
+# idle notifier's wake-ups. On Windows a DPI change (another screen) is still seen within 1 s.
+ctk.AppearanceModeTracker.update_loop_interval = 60000
+ctk.ScalingTracker.update_loop_interval = 1000
+
 DARK_HEX = "#242424"
 LIGHT_HEX = "#EBEBEB"
 # Popup colours per theme. Light icons on the dark background and dark icons on the light one.
