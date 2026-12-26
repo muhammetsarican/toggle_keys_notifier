@@ -6,7 +6,7 @@ import platform
 import app_config
 import sound
 from ui import active_screen, position, rounded
-from ui.tray import OPEN_MENU, QUIT, TRANSLATE, Tray, open_menu, open_translate
+from ui.tray import OPEN_MENU, QUIT, TRANSLATE, TRANSLATOR, Tray, open_menu, open_translate, open_translator
 
 # How often the lock key state is checked (a few small file reads).
 LOCK_POLL_MS = 50
@@ -115,6 +115,8 @@ class uiCreate(ctk.CTk):
                 open_menu()
             elif action == TRANSLATE:
                 open_translate()
+            elif action == TRANSLATOR:
+                open_translator()
             elif action == QUIT:
                 self.quitApp()
                 return True

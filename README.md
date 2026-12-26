@@ -13,7 +13,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 - Runs on **Linux** (installer script) and **Windows** (`.exe` files)
 - **Only reads the key state**: it watches the keyboard lights (LEDs) and never reads your key presses or touches the keyboard, and it runs as your normal user
 - **Dark** and **light** theme, **Start at login** and an optional **sound** when a key is turned on or off, in the menu
-- **Tray icon** with **Open menu**, **Translate selection** (when turned on) and **Quit**
+- **Tray icon** with **Open menu**, **Translate selection** and a **translator window** (when translation is turned on; left-click the icon) and **Quit**
 - **Translate selection** (optional, off by default): select text anywhere, press your shortcut, and the translation (for example Turkish ⇄ English) appears in a box with a **Copy** button. Nothing is read while you type. Online for free, or **offline** on your computer after a one-time download
 - **Menu** with a **Settings** tab, to turn the popup on or off for each key and to choose the **screens** (one or several, or only the **active screen**) and the **position** of the popup with drag and drop
 - **About** tab with version information, links and an update check
@@ -160,7 +160,8 @@ Changes are saved immediately, and the running notifier picks them up without a 
   - With the default install it turns the systemd user service on or off, the same as `systemctl --user enable` / `disable`. Updates and reinstalls keep your choice.
   - If you installed with `--no-service`, it adds or removes an autostart entry in `~/.config/autostart` instead.
   - It can't be changed when the app wasn't installed with `install.sh`.
-- **Tray icon:** shows the notifier in the system tray, next to the clock. Its menu has **Open menu** (Settings / About) and **Quit**.
+- **Tray icon:** shows the notifier in the system tray, next to the clock. Its menu has **Open menu** (Settings / About) and **Quit**, and while translation is turned on also **Open translator** and **Translate selection**.
+  - **Left click:** opens the translator window while translation is turned on (click again to close it), otherwise the menu.
   - **Quit** stops the notifier until you start it again or log in again; the systemd service doesn't restart it after a normal quit.
   - **Linux:** uses AppIndicator, which `install.sh` installs (PyGObject and the AyatanaAppIndicator library). It shows up in KDE Plasma, Xfce and Cinnamon, and in GNOME with the AppIndicator extension, which Ubuntu has by default. When it isn't available, the switch is disabled with a note. Run the installer again (without `--skip-deps`) to add it.
   - **Windows:** the icon is in the notification area. Click **^** if Windows hides it.
@@ -240,6 +241,7 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
 - **Look:** a rounded card in your theme's colours. On Linux it's drawn with GTK, so the corners are truly rounded, also on Wayland. On Windows it's rounded as well.
 - **Closing it:** click anywhere outside the box, click **✕**, or press **Escape**. **Ctrl+C** copies the translation. While it's open the box has the keyboard focus, so clicking back into your window closes it and you can keep typing. A translation stays open until you close it; only short messages (such as an error) close by themselves after a few seconds.
 - **Also from the tray:** the tray icon's menu has **Translate selection**.
+- **Translator window:** left-click the tray icon (or choose **Open translator**, or run `toggle-keys-notifier-translate --window`) to type or paste text and translate it. Pick **Translate to**, press **Translate** or **Ctrl+Enter**, and click **Copy** for the result. Text that's already in that language goes to your second language, and **⇄** swaps the two for this window. It uses the same online or offline translator as the box.
 - **Translate button (optional):** turn on **Show a Translate button next to selected text** in the menu. A small **Translate** button then appears next to the mouse pointer whenever you select text; click it instead of pressing the shortcut. It never takes the focus. It disappears when you move the mouse away from it (about 160 px; on Wayland only on KDE, which reports the pointer position) or after 4 seconds. Cancelling a selection by clicking elsewhere isn't reported by the system, since the text stays selected for middle-click pasting, so moving away is what hides the button.
   - It's placed at the **mouse pointer**, because no program can know where another program's selected text is. When you select with the mouse, that's the end of the selection.
   - **Look:** a rounded blue button with a translate icon (文A). Under **Button** in the menu, choose **Icon + text** (icon and "Translate · 40/500") or **Icon** (just the icon; the count appears when you point at it). On Linux it's drawn with GTK, so its corners are truly rounded, even on Wayland. On Windows the corners are rounded as well. Without GTK it falls back to a square CustomTkinter button.
