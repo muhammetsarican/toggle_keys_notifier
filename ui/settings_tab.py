@@ -113,11 +113,6 @@ class SettingsTab(ctk.CTkFrame):
         self.sound_button = ctk.CTkButton(row, text="▶", width=28, command=self._on_sound_preview)
         self.sound_button.grid(row=0, column=4, padx=(6, 20))
 
-        self.tray_var = ctk.BooleanVar(value=self.settings["tray_icon"])
-        self.tray_switch = ctk.CTkSwitch(row, text="Tray icon", variable=self.tray_var,
-                                         command=lambda: self._update_settings(tray_icon=bool(self.tray_var.get())))
-        self.tray_switch.grid(row=0, column=5, sticky="w")
-
         # Notes (why an option is unavailable / errors), under the options.
         self.general_note = ctk.CTkLabel(row, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT,
                                          justify="left", anchor="w")
@@ -133,9 +128,6 @@ class SettingsTab(ctk.CTkFrame):
             self.sound_switch.configure(state="disabled")
             self.sound_button.configure(state="disabled")
             notes.append("Play sound: no audio player found (pw-play, paplay or aplay).")
-        if not tray.is_supported():
-            self.tray_switch.configure(state="disabled")
-            notes.append("Tray icon: needs AppIndicator support (reinstall with install.sh to add it).")
         self._set_general_note("\n".join(notes))
 
     def _build_key_section(self):
@@ -299,8 +291,25 @@ class SettingsTab(ctk.CTkFrame):
 
         self.mymemory_frame = self._build_mymemory_row(body, 4)
         self.offline_frame = self._build_offline_row(body, 4)
+        self._build_tray_row(card, 2)
         self._show_engine()
         self._show_translation_options()
+
+    def _build_tray_row(self, card, row):
+        """The tray icon (shown also while translation is off: its menu has Quit)."""
+        frame = ctk.CTkFrame(card, fg_color="transparent")
+        frame.grid(row=row, column=0, padx=16, pady=(0, 14), sticky="ew")
+        self.tray_var = ctk.BooleanVar(value=self.settings["tray_icon"])
+        self.tray_switch = ctk.CTkSwitch(frame, text="Tray icon", variable=self.tray_var,
+                                         command=lambda: self._update_settings(tray_icon=bool(self.tray_var.get())))
+        self.tray_switch.grid(row=0, column=0, sticky="w")
+        if tray.is_supported():
+            note = "Left-click it for the translator (while translation is on); right-click for the menu and Quit."
+        else:
+            self.tray_switch.configure(state="disabled")
+            note = "Needs tray support (PyGObject; reinstall with install.sh to add it)."
+        ctk.CTkLabel(frame, text=note, font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left",
+                     anchor="w").grid(row=0, column=1, padx=(12, 0), sticky="w")
 
     def _on_engine_changed(self, engine):
         self._update_settings(translation_engine=engine)
