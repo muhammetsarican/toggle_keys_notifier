@@ -1,18 +1,18 @@
 """Tray icon (notification area) of the notifier, with "Open translator", "Translate selection",
 "Open menu" and "Quit".
 
-A left click runs the menu's default item: the translator window (translate.py --window) while
-translation is turned on, otherwise the menu; another left click closes the translator again.
+A left click opens the translator window (translate.py --window) while translation is turned
+on, otherwise the menu; another left click closes the translator again.
 
-Uses pystray: native on Windows. On Linux it uses the AppIndicator (StatusNotifierItem)
-backend, which needs the distro's GObject bindings and AyatanaAppIndicator library
-(install.sh installs them). It shows up in KDE Plasma, Xfce, Cinnamon, and in GNOME with
-the AppIndicator extension (on by default in Ubuntu). AppIndicator cannot react to a left
-click: the desktop opens the menu instead. pystray's plain X11 backend is not used: it has
-no menus, so there would be no "Quit".
+- Linux: the app's own StatusNotifierItem (ui/sni_tray.py, over D-Bus with the distro's GObject
+  bindings), since pystray's AppIndicator backend cannot react to a left click. It shows up in
+  KDE Plasma, Xfce, Cinnamon, and in GNOME with the AppIndicator extension (on by default in
+  Ubuntu). Without an SNI tray, pystray's AppIndicator backend is used (left click: the menu).
+  pystray's plain X11 backend is not used: it has no menus, so there would be no "Quit".
+- Windows: pystray (a left click runs the menu's default item).
 
-pystray runs its own thread; the menu actions are only queued here and carried out by the
-Tk main thread (Tk must not be used from other threads).
+The tray runs its own thread; the menu actions are only queued here and carried out by the Tk
+main thread (Tk must not be used from other threads).
 """
 import os
 import platform
@@ -39,6 +39,12 @@ def _import_pystray():
 
 def is_supported():
     """Whether a tray icon with a menu can be shown on this system."""
+    if platform.system() == "Linux":
+        try:
+            from gi.repository import Gio   # what ui/sni_tray.py needs
+            return Gio is not None
+        except Exception:
+            pass
     try:
         _import_pystray()
         return True
@@ -109,15 +115,36 @@ def _translation_on():
 class Tray:
     def __init__(self):
         self.actions = queue.Queue()   # OPEN_MENU / TRANSLATE / QUIT, read by the Tk main thread
-        self._icon = None
+        self._icon = None      # pystray
+        self._sni = None       # ui/sni_tray.py (Linux)
 
     @property
     def running(self):
-        return self._icon is not None
+        return self._icon is not None or self._sni is not None
+
+    def _left_click(self):
+        self.actions.put(TRANSLATOR if _translation_on() else OPEN_MENU)
+
+    def _sni_items(self):
+        """The menu (read each time it is shown): the translation items only while it is on."""
+        items = []
+        if _translation_on():
+            items += [("Open translator", lambda: self.actions.put(TRANSLATOR)),
+                      ("Translate selection", lambda: self.actions.put(TRANSLATE))]
+        return items + [("Open menu", lambda: self.actions.put(OPEN_MENU)), None,
+                        ("Quit", lambda: self.actions.put(QUIT))]
 
     def start(self):
         if self.running:
             return True
+        if platform.system() == "Linux":
+            try:
+                from ui.sni_tray import SniTray
+                self._sni = SniTray(app_config.APP_NAME, ICON_PATH, self._sni_items, self._left_click)
+                return True
+            except Exception as e:
+                app_config.log("tray: StatusNotifierItem not available, trying AppIndicator:", e)
+                self._sni = None
         try:
             pystray = _import_pystray()
             from PIL import Image
@@ -144,6 +171,8 @@ class Tray:
 
     def refresh_menu(self):
         """Show or hide menu items after a setting changed (e.g. translation turned on)."""
+        if self._sni is not None:
+            self._sni.refresh()
         if self._icon is not None:
             try:
                 self._icon.update_menu()
@@ -157,6 +186,9 @@ class Tray:
             app_config.log("tray icon stopped:", e)
 
     def stop(self):
+        sni, self._sni = self._sni, None
+        if sni is not None:
+            sni.stop()
         icon, self._icon = self._icon, None
         if icon is not None:
             try:
