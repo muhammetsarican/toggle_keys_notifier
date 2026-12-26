@@ -1,12 +1,9 @@
-import os
-import platform
-
 import customtkinter as ctk
-from PIL import Image, ImageTk
 
 import app_config
 from ui.about_tab import AboutTab
 from ui.settings_tab import SettingsTab
+from ui.translator_window import set_window_icon
 
 TABS = ("Settings", "About")
 # Room left for panels and the title bar when the contents are taller than the screen.
@@ -50,19 +47,7 @@ class MenuWindow(ctk.CTk):
             self.tabview.set(tab)
 
     def _set_icon(self):
-        if platform.system() == "Windows":
-            # On Windows CustomTkinter replaces the icon with its own unless iconbitmap() is used.
-            try:
-                self.iconbitmap(os.path.join(app_config.APP_DIR, "icons", "keyboard.ico"))
-                return
-            except Exception:
-                pass
-        path = os.path.join(app_config.APP_DIR, "icons", "final", "light", "default.png")
-        try:
-            self._icon = ImageTk.PhotoImage(Image.open(path))
-            self.iconphoto(True, self._icon)
-        except Exception:
-            pass
+        set_window_icon(self)
 
     def _fit_window(self):
         """Size the window to its contents (CustomTkinter starts windows at a fixed default size),

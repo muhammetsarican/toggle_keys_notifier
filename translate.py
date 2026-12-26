@@ -1,7 +1,8 @@
 """Translate the selected text (or the clipboard) and show it in a box.
 
-Bind this to a keyboard shortcut (see the README). Usage: translate.py [--clipboard]
+Bind this to a keyboard shortcut (see the README). Usage: translate.py [--clipboard | --window]
   --clipboard   use the clipboard even when text is selected
+  --window      open the translator window instead (type or paste text; tray icon left click)
 
 On Linux the box is drawn with GTK (real rounded corners, also on Wayland); on Windows, or
 when GTK is not available, with CustomTkinter.
@@ -11,6 +12,10 @@ import sys
 
 
 def main():
+    if "--window" in sys.argv[1:]:
+        from ui.translator_window import TranslatorWindow
+        TranslatorWindow().mainloop()
+        return
     clipboard_only = "--clipboard" in sys.argv[1:]
     if platform.system() == "Linux":
         try:
