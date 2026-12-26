@@ -28,6 +28,43 @@ TRANSLATE = "translate"
 TRANSLATOR = "translator"
 QUIT = "quit"
 ICON_PATH = os.path.join(app_config.APP_DIR, "icons", "final", "light", "default.png")
+BADGE_PATH = os.path.join(app_config.APP_DIR, "icons", "final", "translate.png")
+ACCENT_RGBA = (31, 106, 165, 255)   # #1f6aa5, like the Translate buttons
+ICON_SIZE = 512
+KEYBOARD_SCALE = 0.82   # a little smaller than the full icon, so it doesn't look bigger than its neighbours
+BADGE_SCALE = 0.42      # 文A badge in the bottom-right corner, over the keyboard
+BADGE_GAP = 0.05        # transparent ring around the badge, so it stands out from the keyboard
+
+
+def icon_image(translation_on):
+    """The tray icon: the keyboard, with a 文A badge while translation is on (a left click then
+    opens the translator)."""
+    from PIL import Image, ImageDraw
+    canvas = Image.new("RGBA", (ICON_SIZE, ICON_SIZE), (0, 0, 0, 0))
+    keyboard = Image.open(ICON_PATH).convert("RGBA")
+    size = round(ICON_SIZE * KEYBOARD_SCALE)
+    canvas.alpha_composite(keyboard.resize((size, size), Image.LANCZOS), ((ICON_SIZE - size) // 2, ICON_SIZE - size))
+    if translation_on:
+        badge = round(ICON_SIZE * BADGE_SCALE)
+        gap = round(ICON_SIZE * BADGE_GAP)
+        # Cut a ring out of the keyboard around the badge.
+        mask = Image.new("L", (ICON_SIZE * 4, ICON_SIZE * 4), 255)
+        ImageDraw.Draw(mask).ellipse(((ICON_SIZE - badge - gap) * 4, (ICON_SIZE - badge - gap) * 4,
+                                      ICON_SIZE * 4 + gap * 4, ICON_SIZE * 4 + gap * 4), fill=0)
+        mask = mask.resize((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
+        alpha = canvas.getchannel("A")
+        canvas.putalpha(Image.composite(alpha, Image.new("L", alpha.size, 0), mask))
+        circle = Image.new("RGBA", (badge * 4, badge * 4), (0, 0, 0, 0))   # drawn large: smooth edge
+        ImageDraw.Draw(circle).ellipse((0, 0, badge * 4 - 1, badge * 4 - 1), fill=ACCENT_RGBA)
+        circle = circle.resize((badge, badge), Image.LANCZOS)
+        try:
+            glyph = Image.open(BADGE_PATH).convert("RGBA")
+            g = round(badge * 0.66)
+            circle.alpha_composite(glyph.resize((g, g), Image.LANCZOS), ((badge - g) // 2, (badge - g) // 2))
+        except OSError:
+            pass
+        canvas.alpha_composite(circle, (ICON_SIZE - badge, ICON_SIZE - badge))
+    return canvas
 
 
 def _import_pystray():
@@ -117,6 +154,7 @@ class Tray:
         self.actions = queue.Queue()   # OPEN_MENU / TRANSLATE / QUIT, read by the Tk main thread
         self._icon = None      # pystray
         self._sni = None       # ui/sni_tray.py (Linux)
+        self._badge = None     # whether the icon has the 文A badge now
 
     @property
     def running(self):
@@ -140,15 +178,16 @@ class Tray:
         if platform.system() == "Linux":
             try:
                 from ui.sni_tray import SniTray
-                self._sni = SniTray(app_config.APP_NAME, ICON_PATH, self._sni_items, self._left_click)
+                self._badge = _translation_on()
+                self._sni = SniTray(app_config.APP_NAME, icon_image(self._badge), self._sni_items, self._left_click)
                 return True
             except Exception as e:
                 app_config.log("tray: StatusNotifierItem not available, trying AppIndicator:", e)
                 self._sni = None
         try:
             pystray = _import_pystray()
-            from PIL import Image
-            image = Image.open(ICON_PATH)
+            self._badge = _translation_on()
+            image = icon_image(self._badge)
             on = lambda item: _translation_on()  # noqa: E731
             menu = pystray.Menu(
                 # The default item is what a left click runs (Windows).
@@ -170,7 +209,17 @@ class Tray:
         return True
 
     def refresh_menu(self):
-        """Show or hide menu items after a setting changed (e.g. translation turned on)."""
+        """Show or hide menu items and the badge after a setting changed (translation on / off)."""
+        badge = _translation_on()
+        if badge != self._badge and self.running:
+            self._badge = badge
+            if self._sni is not None:
+                self._sni.set_icon(icon_image(badge))
+            if self._icon is not None:
+                try:
+                    self._icon.icon = icon_image(badge)
+                except Exception as e:
+                    app_config.log("could not update the tray icon:", e)
         if self._sni is not None:
             self._sni.refresh()
         if self._icon is not None:

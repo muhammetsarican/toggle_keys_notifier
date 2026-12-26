@@ -65,10 +65,11 @@ MENU_XML = """<node><interface name="com.canonical.dbusmenu">
 </interface></node>"""
 
 
-def _pixmaps(icon_path):
-    """The icon in a few sizes as SNI wants it: (width, height, ARGB32 big-endian bytes)."""
+def _pixmaps(image):
+    """The icon (a PIL image) in a few sizes as SNI wants it: (width, height, ARGB32 big-endian
+    bytes)."""
     from PIL import Image
-    image = Image.open(icon_path).convert("RGBA")
+    image = image.convert("RGBA")
     pixmaps = []
     for size in ICON_SIZES:
         scaled = image.resize((size, size), Image.LANCZOS)
@@ -78,13 +79,14 @@ def _pixmaps(icon_path):
 
 
 class SniTray:
-    def __init__(self, title, icon_path, items, on_activate, start_timeout=3.0):
-        """items: () -> [(label, callback) or None (a separator)], read when the menu is shown;
-        on_activate: () -> None, for a left click. Raises RuntimeError without an SNI tray."""
+    def __init__(self, title, image, items, on_activate, start_timeout=3.0):
+        """image: the icon (PIL); items: () -> [(label, callback) or None (a separator)], read
+        when the menu is shown; on_activate: () -> None, for a left click. Raises RuntimeError
+        without an SNI tray."""
         self.title = title
         self.items = items
         self.on_activate = on_activate
-        self._pixmaps = _pixmaps(icon_path)
+        self._pixmaps = _pixmaps(image)
         self._bus_name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
         self._revision = 1
         self._callbacks = {}      # menu item id -> callback (of the layout last sent)
@@ -147,6 +149,14 @@ class SniTray:
             try:
                 self._conn.emit_signal(None, MENU_PATH, "com.canonical.dbusmenu", "LayoutUpdated",
                                        GLib.Variant("(ui)", (self._revision, 0)))
+            except Exception:
+                pass
+
+    def set_icon(self, image):
+        self._pixmaps = _pixmaps(image)
+        if self._conn is not None:
+            try:
+                self._conn.emit_signal(None, ITEM_PATH, "org.kde.StatusNotifierItem", "NewIcon", None)
             except Exception:
                 pass
 
