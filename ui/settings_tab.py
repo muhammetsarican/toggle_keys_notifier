@@ -13,6 +13,7 @@ import app_config
 import autostart
 import offline_translator
 import sound
+import system_shortcut
 import translator
 from ui import tray
 from ui import active_screen, position
@@ -310,6 +311,152 @@ class SettingsTab(ctk.CTkFrame):
             note = "Needs tray support (PyGObject; reinstall with install.sh to add it)."
         ctk.CTkLabel(frame, text=note, font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT, justify="left",
                      anchor="w").grid(row=0, column=1, padx=(12, 0), sticky="w")
+        self._build_shortcut_row(frame, 1)
+
+    # Translator shortcut ------------------------------------------------- #
+    def _build_shortcut_row(self, parent, row):
+        """A desktop shortcut that opens (and closes) the translator window (system_shortcut)."""
+        frame = ctk.CTkFrame(parent, fg_color="transparent")
+        frame.grid(row=row, column=0, columnspan=2, pady=(10, 0), sticky="ew")
+        frame.grid_columnconfigure(4, weight=1)
+        ctk.CTkLabel(frame, text="Translator shortcut").grid(row=0, column=0, padx=(0, 10), sticky="w")
+        self.shortcut_label = ctk.CTkLabel(frame, text="…", width=150, height=28, corner_radius=6,
+                                           fg_color=("gray86", "gray20"), font=ctk.CTkFont(family="monospace", size=12))
+        self.shortcut_label.grid(row=0, column=1, sticky="w")
+        self.shortcut_set = ctk.CTkButton(frame, text="Set…", width=70, height=28, command=self._record_shortcut)
+        self.shortcut_set.grid(row=0, column=2, padx=(8, 0), sticky="w")
+        self.shortcut_remove = ctk.CTkButton(frame, text="Remove", width=70, height=28, fg_color="gray45",
+                                             hover_color="gray35", command=self._remove_shortcut)
+        self.shortcut_remove.grid(row=0, column=3, padx=(6, 0), sticky="w")
+        self.shortcut_note = ctk.CTkLabel(frame, text="", font=ctk.CTkFont(size=11), text_color=COLOR_DIM_TEXT,
+                                          justify="left", anchor="w", wraplength=560)
+        self.shortcut_note.grid(row=1, column=0, columnspan=5, pady=(4, 0), sticky="w")
+        self._shortcut = ""
+        self._shortcut_job = None        # (thread, result) of a set/remove running in the background
+        self._recording = False
+        if not system_shortcut.is_available():
+            self.shortcut_label.configure(text="—")
+            for button in (self.shortcut_set, self.shortcut_remove):
+                button.configure(state="disabled")
+            self.shortcut_note.configure(text="Can't be set from here on this desktop. Add a custom shortcut in its "
+                                              "keyboard settings with this command: "
+                                              + system_shortcut.manual_command())
+            return
+        self._run_shortcut_job(system_shortcut.current)
+
+    def _shortcut_hint(self):
+        if system_shortcut.desktop() == "windows":
+            return "Opens or closes the translator window. Use Ctrl and/or Alt with a key (Windows allows no Win key)."
+        return ("Opens or closes the translator window. It's a desktop shortcut, so it works also when the "
+                "notifier isn't running, and you can change it in the desktop's keyboard settings too.")
+
+    def _show_shortcut(self, shortcut, error=None):
+        self._shortcut = shortcut
+        self.shortcut_label.configure(text=shortcut or "None")
+        self.shortcut_set.configure(state="normal", text="Change…" if shortcut else "Set…")
+        self.shortcut_remove.configure(state="normal" if shortcut else "disabled")
+        if error:
+            self.shortcut_note.configure(text=error, text_color=COLOR_ERROR)
+        else:
+            self.shortcut_note.configure(text=self._shortcut_hint(), text_color=COLOR_DIM_TEXT)
+
+    def _run_shortcut_job(self, work, *args):
+        """Run `work(*args)` (it talks to the desktop) in a thread; show the shortcut afterwards."""
+        result = {}
+
+        def run():
+            try:
+                result["value"] = work(*args)
+            except system_shortcut.ShortcutError as e:
+                result["error"] = str(e)
+            except Exception as e:   # never leave the row stuck on "…"
+                result["error"] = f"Could not change the shortcut: {e}"
+            result["current"] = system_shortcut.current()
+
+        for button in (self.shortcut_set, self.shortcut_remove):
+            button.configure(state="disabled")
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        self._shortcut_job = (thread, result)
+        self.after(100, self._finish_shortcut_job)
+
+    def _finish_shortcut_job(self):
+        thread, result = self._shortcut_job
+        if thread.is_alive():
+            self.after(100, self._finish_shortcut_job)
+            return
+        self._shortcut_job = None
+        self._show_shortcut(result.get("current", ""), result.get("error"))
+
+    # Tk: X11 modifier bits; Alt is 0x20000 on Windows.
+    _TK_MODIFIERS = (("Meta", 0x40), ("Ctrl", 0x4), ("Alt", 0x20000 if platform.system() == "Windows" else 0x8),
+                     ("Shift", 0x1))
+    _TK_MODIFIER_KEYS = {"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Meta_L", "Meta_R",
+                         "Super_L", "Super_R", "ISO_Level3_Shift", "Caps_Lock", "Num_Lock", "Win_L", "Win_R"}
+
+    def _record_shortcut(self):
+        if self._recording:
+            self._stop_recording("")
+            return
+        self._recording = True
+        self.shortcut_label.configure(text="Press keys…")
+        self.shortcut_set.configure(text="Cancel")
+        self.shortcut_remove.configure(state="disabled")
+        self.shortcut_note.configure(text="Press the shortcut, for example Meta+Shift+T. Esc cancels.",
+                                     text_color=COLOR_DIM_TEXT)
+        top = self.winfo_toplevel()
+        self._record_binding = top.bind("<KeyPress>", self._on_record_key, add="+")
+        top.focus_set()
+
+    def _stop_recording(self, shortcut, error=None):
+        self._recording = False
+        self.winfo_toplevel().unbind("<KeyPress>", self._record_binding)
+        if shortcut:
+            self.shortcut_label.configure(text=shortcut)
+            self._run_shortcut_job(system_shortcut.set_shortcut, shortcut)
+        else:
+            self._show_shortcut(self._shortcut, error)
+
+    def _on_record_key(self, event):
+        modifiers = {name for name, bit in self._TK_MODIFIERS if event.state & bit}
+        if event.keysym in self._TK_MODIFIER_KEYS:
+            # Show what is held so far.
+            held = {"Shift": "Shift", "Control": "Ctrl", "Alt": "Alt", "Meta": "Meta", "Super": "Meta",
+                    "Win": "Meta"}.get(event.keysym.split("_")[0])
+            names = [m for m in system_shortcut.MODIFIER_ORDER if m in modifiers | ({held} if held else set())]
+            self.shortcut_label.configure(text="+".join(names + ["…"]))
+            return "break"
+        if event.keysym == "Escape" and not modifiers:
+            self._stop_recording("")
+            return "break"
+        key = self._record_key_name(event)
+        try:
+            shortcut = system_shortcut.format_shortcut(*system_shortcut.parse(
+                system_shortcut.format_shortcut(modifiers, key)))
+        except system_shortcut.ShortcutError as e:
+            self._stop_recording("", str(e))
+            return "break"
+        self._stop_recording(shortcut)
+        return "break"
+
+    @staticmethod
+    def _record_key_name(event):
+        """The key's name as system_shortcut writes it. Digits come from the key position, so
+        Shift+1 is "Shift+1" on every layout."""
+        if platform.system() == "Windows":
+            code = event.keycode            # virtual-key code
+            if 0x30 <= code <= 0x39 or 0x41 <= code <= 0x5A:
+                return chr(code)
+            if 0x70 <= code <= 0x7B:
+                return f"F{code - 0x6F}"
+        elif 10 <= event.keycode <= 19:     # X11 keycodes of the digit row (1-9, 0)
+            return str((event.keycode - 9) % 10)
+        if event.keysym == "space":
+            return "Space"
+        return event.keysym.upper() if len(event.keysym) == 1 else event.keysym
+
+    def _remove_shortcut(self):
+        self._run_shortcut_job(system_shortcut.remove)
 
     def _on_engine_changed(self, engine):
         self._update_settings(translation_engine=engine)

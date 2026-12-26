@@ -268,6 +268,13 @@ if [[ $UNINSTALL -eq 1 ]]; then
         info "Removed systemd user service."
     fi
     rm -f "$SUDOERS_FILE" && info "Removed $SUDOERS_FILE."
+    # The translator shortcut set from the menu (KDE / GNOME), in the user's session.
+    if [[ -x "$VENV_PY" && -f "${PREFIX}/system_shortcut.py" ]]; then
+        runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" \
+            XDG_RUNTIME_DIR="/run/user/${TARGET_UID}" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${TARGET_UID}/bus" \
+            "$VENV_PY" "${PREFIX}/system_shortcut.py" --remove 2>/dev/null || true
+    fi
     for link in "$BIN_LINK" "$MENU_LINK" "$TRANSLATE_LINK"; do
         [[ -L "$link" ]] && rm -f "$link"
     done
