@@ -34,7 +34,10 @@ KDE_COMPONENT_PATH = "/component/" + re.sub(r"[^A-Za-z0-9]", "_", LAUNCHER_FILE)
 QT_MODIFIERS = {"Shift": 0x02000000, "Ctrl": 0x04000000, "Alt": 0x08000000, "Meta": 0x10000000}
 QT_KEY_MASK = 0x01FFFFFF
 QT_F1 = 0x01000030
-NO_AUTOLOADING = 4   # kglobalaccel: set these keys, not the ones saved before
+# kglobalaccel flags. Without SET_PRESENT the shortcut is saved but not "present", so KDE
+# ignores the key press (the component is inactive) until the next login.
+SET_PRESENT = 2
+NO_AUTOLOADING = 4   # set these keys, not the ones saved before
 # GNOME
 GNOME_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
 GNOME_PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/toggle-keys-notifier-translator/"
@@ -227,7 +230,8 @@ def _kde_set(text):
         raise ShortcutError(f"{text} is already used by \"{what}\" ({where}).")
     _write_launcher()
     _kde("doRegister", GLib.Variant("(as)", (KDE_ACTION,)))
-    result = _kde("setShortcutKeys", GLib.Variant("(asa(ai)u)", (KDE_ACTION, [([code],)], NO_AUTOLOADING)),
+    result = _kde("setShortcutKeys", GLib.Variant("(asa(ai)u)", (KDE_ACTION, [([code],)],
+                                                               SET_PRESENT | NO_AUTOLOADING)),
                   "(a(ai))")[0]
     if not result or not result[0][0] or result[0][0][0] != code:
         raise ShortcutError(f"KDE did not accept {text}.")
