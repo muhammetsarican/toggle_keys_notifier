@@ -129,15 +129,17 @@ def open_translate():
 _translator = None   # the translator window's process, while it is open
 
 
-def open_translator():
-    """Open the translator window, or close it if it is open (left click on the tray icon)."""
+def open_translator(point=None):
+    """Open the translator window, or close it if it is open (left click on the tray icon).
+    point: (x, y) of the click, so the window appears next to the tray icon."""
     global _translator
     if _translator is not None and _translator.poll() is None:
         _translator.terminate()
         _translator = None
         return
+    at = [f"--at={int(point[0])},{int(point[1])}"] if point else []
     try:
-        _translator = subprocess.Popen(translate_command() + ["--window"], stdin=subprocess.DEVNULL,
+        _translator = subprocess.Popen(translate_command() + ["--window"] + at, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        start_new_session=True)
     except OSError as e:
@@ -155,12 +157,14 @@ class Tray:
         self._icon = None      # pystray
         self._sni = None       # ui/sni_tray.py (Linux)
         self._badge = None     # whether the icon has the 文A badge now
+        self.click_point = None   # (x, y) of the latest left click, when the tray tells it
 
     @property
     def running(self):
         return self._icon is not None or self._sni is not None
 
-    def _left_click(self):
+    def _left_click(self, x=0, y=0):
+        self.click_point = (x, y) if (x, y) != (0, 0) else None
         self.actions.put(TRANSLATOR if _translation_on() else OPEN_MENU)
 
     def _sni_items(self):

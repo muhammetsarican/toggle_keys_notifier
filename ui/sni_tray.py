@@ -81,8 +81,8 @@ def _pixmaps(image):
 class SniTray:
     def __init__(self, title, image, items, on_activate, start_timeout=3.0):
         """image: the icon (PIL); items: () -> [(label, callback) or None (a separator)], read
-        when the menu is shown; on_activate: () -> None, for a left click. Raises RuntimeError
-        without an SNI tray."""
+        when the menu is shown; on_activate: (x, y) -> None, for a left click at that screen
+        position. Raises RuntimeError without an SNI tray."""
         self.title = title
         self.items = items
         self.on_activate = on_activate
@@ -188,10 +188,10 @@ class SniTray:
             return GLib.Variant(*values[name])
         return None
 
-    def _item_call(self, _conn, _sender, _path, _iface, method, _params, invocation):
+    def _item_call(self, _conn, _sender, _path, _iface, method, params, invocation):
         if method == "Activate":
             try:
-                self.on_activate()
+                self.on_activate(*params.unpack())
             except Exception:
                 pass
         invocation.return_value(None)   # ContextMenu, SecondaryActivate, Scroll: nothing to do

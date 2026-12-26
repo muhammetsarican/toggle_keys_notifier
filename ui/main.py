@@ -116,7 +116,7 @@ class uiCreate(ctk.CTk):
             elif action == TRANSLATE:
                 open_translate()
             elif action == TRANSLATOR:
-                open_translator()
+                open_translator(self._tray.click_point)
             elif action == QUIT:
                 self.quitApp()
                 return True
