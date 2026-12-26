@@ -12,6 +12,7 @@ import hashlib
 import platform
 import threading
 import time
+import tkinter
 
 import customtkinter as ctk
 
@@ -78,7 +79,9 @@ class TranslateBox(ctk.CTk):
         self.result = ctk.CTkLabel(self, text="", justify="left", anchor="w", wraplength=TEXT_WIDTH,
                                    text_color=theme["text"], font=ctk.CTkFont(size=16))
         self.result.grid(row=1, column=0, padx=16, pady=(8, 10), sticky="ew")
-        self.divider = ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=("gray78", "gray30"))
+        # A plain Tk frame: CustomTkinter draws nothing for a 1 px tall frame.
+        self.divider = tkinter.Frame(self, height=1, highlightthickness=0, bd=0,
+                                     bg="#c7c7c7" if self.settings.get("theme") == "light" else "#4d4d4d")
         self.divider.grid(row=2, column=0, padx=16, sticky="ew")
         self.footer = ctk.CTkLabel(self, text="", justify="left", anchor="w", wraplength=TEXT_WIDTH,
                                    text_color=("gray40", "gray62"), font=ctk.CTkFont(size=11))
