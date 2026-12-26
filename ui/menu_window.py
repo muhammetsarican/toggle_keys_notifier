@@ -1,6 +1,7 @@
 import customtkinter as ctk
 
 import app_config
+from ui import active_screen, position
 from ui.about_tab import AboutTab
 from ui.settings_tab import SettingsTab
 from ui.translator_window import set_window_icon
@@ -19,10 +20,18 @@ class MenuWindow(ctk.CTk):
 
     def __init__(self, tab="Settings"):
         super().__init__()
+        # Hidden while it is built: Tk shows a new window at its first idle moment, and the
+        # window manager places it then (KWin ignores a later move), so it is shown only once
+        # its size and position are set.
+        self.withdraw()
         ctk.set_appearance_mode(app_config.load_settings()["theme"])
 
         self.title(app_config.APP_NAME)
         self._set_icon()
+        # Opened in the middle of the screen the mouse is on (KDE: KWin's active screen, which
+        # follows the mouse), or of the primary screen when that can't be told.
+        self._monitor = self._screen_with_mouse()
+        self._centred = False
 
         # Each tab scrolls, so the window can be made smaller than its contents.
         self.tabview = ctk.CTkTabview(self, fg_color="transparent", command=self._on_tab_clicked)
@@ -47,6 +56,7 @@ class MenuWindow(ctk.CTk):
             self.tabview.set(tab)
         self._build_page(tab)
         self._fit_window()
+        self.deiconify()
         self.after(BUILD_LATER_MS, self._build_next_page)
 
     def _build_page(self, name):
@@ -102,9 +112,12 @@ class MenuWindow(ctk.CTk):
                 and (self.winfo_width(), self.winfo_height()) != self._fitted:
             return  # resized by the user
         window_width = round(self.winfo_reqwidth() / scaling)
-        window_height = min(round(self.winfo_reqheight() / scaling),
-                            round(self.winfo_screenheight() / scaling) - SCREEN_MARGIN)
+        screen_height = self._monitor.height if self._monitor is not None else self.winfo_screenheight()
+        window_height = min(round(self.winfo_reqheight() / scaling), round(screen_height / scaling) - SCREEN_MARGIN)
         self.geometry(f"{window_width}x{window_height}")
+        if not self._centred:
+            self._centred = True
+            self._centre(round(window_width * scaling), round(window_height * scaling))
         # Not narrower than the contents (they have a fixed width); any height, with scrolling.
         self.minsize(window_width, MIN_HEIGHT)
         # The size it really got (in pixels), once the window manager has applied it.
@@ -112,6 +125,22 @@ class MenuWindow(ctk.CTk):
         if self._remember_job is not None:
             self.after_cancel(self._remember_job)
         self._remember_job = self.after(REMEMBER_SIZE_MS, self._remember_size)
+
+    def _screen_with_mouse(self):
+        monitors = position.list_monitors()
+        if not monitors:
+            return None
+        name, _method = active_screen.detect(monitors, widget=self)
+        return position.find_monitor(monitors, name)
+
+    def _centre(self, width, height):
+        """Put the window (width x height pixels) in the middle of its screen."""
+        m = self._monitor
+        if m is None:
+            return
+        x = m.x + max(0, (m.width - width) // 2)
+        y = m.y + max(0, (m.height - height) // 2)
+        self.geometry(f"+{x}+{y}")   # positions are not scaled by CustomTkinter
 
     def _remember_size(self):
         self._remember_job = None
