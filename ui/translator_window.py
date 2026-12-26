@@ -2,7 +2,9 @@
 
 Opened by a left click on the tray icon, next to the icon. Drawn like the translation box
 (ui/translate_window.py: the popup's colours, title, small buttons, rounded corners) and closed
-like a tray popup: by a click outside it (Windows), Escape, ✕, or the tray icon again. On Linux
+like a tray popup: by a click outside it (Windows), by moving the mouse more than AWAY_DISTANCE
+px away from it (once it has been near it; not on Wayland, where the pointer can't be seen),
+Escape, ✕, or the tray icon again. On Linux
 ui/gtk_translator_window.py is used; this one is the fallback without GTK (there a normal window
 with a frame, since a frameless Tk window cannot get the keyboard focus on Linux).
 
@@ -20,12 +22,13 @@ from PIL import Image, ImageTk
 
 import app_config
 import translator
-from ui import position, rounded
+from ui import active_screen, position, rounded
 from ui.main import THEMES
 
 WIDTH = 540
 TEXT_WIDTH = WIDTH - 32
 POLL_MS = 100
+AWAY_DISTANCE = 200   # px from the window's edges: the mouse further away closes it (as in GTK)
 MARGIN = 12
 ACCENT = "#1f6aa5"
 ACCENT_HOVER = "#144870"
@@ -151,6 +154,9 @@ class TranslatorWindow(ctk.CTk):
         self._count()
         self._place()
         self.after(50, self.source.focus_set)
+        self._pointer_was_near = False
+        if not active_screen.is_wayland_session():   # Wayland: the pointer is seen only over our windows
+            self.after(POLL_MS, self._watch_pointer)
 
     # ---- languages ---------------------------------------------------------
     def _set_languages(self):
@@ -293,6 +299,25 @@ class TranslatorWindow(ctk.CTk):
             rounded.round_corners(self)
             if not self._focused:
                 self.focus_force()   # to type, and to notice clicks outside (the focus moves away)
+
+    def _watch_pointer(self):
+        """Close when the mouse is far away from the window, once it has been near it."""
+        try:
+            dropdown = getattr(self.language_menu, "_dropdown_menu", None)
+            if dropdown is None or not dropdown.winfo_ismapped():   # the list may reach further out
+                x, y = self.winfo_pointerxy()
+                left, top = self.winfo_rootx(), self.winfo_rooty()
+                dx = max(left - x, 0, x - (left + self.winfo_width()))
+                dy = max(top - y, 0, y - (top + self.winfo_height()))
+                distance = round(AWAY_DISTANCE * ctk.ScalingTracker.get_window_scaling(self))
+                if dx * dx + dy * dy <= distance * distance:
+                    self._pointer_was_near = True
+                elif self._pointer_was_near:
+                    self.destroy()
+                    return
+            self.after(POLL_MS, self._watch_pointer)
+        except Exception:  # closed meanwhile
+            pass
 
     def _check_focus(self):
         """Close when the focus left the window (clicked outside), not when it moved inside it

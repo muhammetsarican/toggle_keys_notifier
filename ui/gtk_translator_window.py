@@ -3,11 +3,13 @@
 Opened by a left click on the tray icon (translate.py --window), next to the icon. It looks like
 the translation box (ui/gtk_translate_window.py: same colours, title, buttons and rounded
 corners) and behaves like a tray popup: it takes the keyboard focus and closes when you click
-outside it, press Escape, or click ✕ (or the tray icon again). Type or paste text, press
+outside it, move the mouse far away from it (AWAY_DISTANCE; ui/pointer_away.py), press Escape,
+or click ✕ (or the tray icon again). Type or paste text, press
 Translate or Shift+Enter (Ctrl+Enter works too; Enter alone starts a new line); "→ XX"
 translates to the other language, like in the box. The result is copied only with Copy.
 """
 import hashlib
+import signal
 import threading
 import time
 
@@ -16,8 +18,11 @@ from ui.gtk_translate_window import (ACCENT, COLOURS, FOCUS_GRACE, RADIUS, Gdk, 
 import app_config  # noqa: E402
 import translator  # noqa: E402
 from ui import position  # noqa: E402
+from ui.pointer_away import AwayWatcher  # noqa: E402
 
 WIDTH = 540
+TITLE = f"{app_config.APP_NAME}: Translator"
+AWAY_DISTANCE = 200      # px from the window's edges: the mouse further away closes it
 MARGIN = 12              # from the tray icon / the screen edge
 FIELD = {"dark": "#2e2e2e", "light": "#f7f7f7"}
 ERROR_RGB = "#e06c6c"
@@ -52,15 +57,18 @@ class GtkTranslatorWindow:
         self._focused_at = 0.0
         self._shown = False
         self._copy_reset = None
+        self._away_after_menu = False
         self._build()
         self._set_languages()
         self._count()
         self._place()
+        self._away = AwayWatcher(self.window, TITLE, AWAY_DISTANCE, self._on_pointer_away)
+        self._away.start()
 
     # ---- layout -------------------------------------------------------
     def _build(self):
         # Like the box: a managed window without a frame, so it can get the keyboard focus.
-        window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, title="Toggle Keys Notifier: Translator")
+        window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, title=TITLE)
         window.set_decorated(False)
         window.set_skip_taskbar_hint(True)
         window.set_skip_pager_hint(True)
@@ -188,6 +196,9 @@ class GtkTranslatorWindow:
 
     def _menu_closed(self):
         self._menu_open = False
+        if self._away_after_menu:   # the mouse went far away while the menu was open: watch again
+            self._away_after_menu = False
+            self._away.start()
         self.window.present_with_time(Gtk.get_current_event_time() or int(time.monotonic() * 1000) & 0xFFFFFFFF)
         return False
 
@@ -351,6 +362,12 @@ class GtkTranslatorWindow:
         GLib.idle_add(Gtk.main_quit)   # the focus went to another window: clicked outside
         return False
 
+    def _on_pointer_away(self):
+        if self._menu_open:   # the language list may reach further out; decide after it closes
+            self._away_after_menu = True
+            return
+        Gtk.main_quit()
+
     def _on_options(self, *_args):
         """The menu, on its Translation page; this window closes."""
         from ui import tray
@@ -369,5 +386,11 @@ class GtkTranslatorWindow:
         return False
 
     def run(self):
-        Gtk.main()
+        # Closed by another start (the tray icon or the shortcut again): quit normally, so the
+        # KWin script is unloaded.
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *_a: (Gtk.main_quit(), False)[1])
+        try:
+            Gtk.main()
+        finally:
+            self._away.stop()
         self.window.destroy()
