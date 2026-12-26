@@ -52,10 +52,12 @@ PALETTES = {
 
 
 class SettingsTab(ctk.CTkFrame):
-    """Settings tab of the menu: notification switches per toggle key, the screens the popup
-    is shown on and its position (the same offset from the centre on every selected screen)."""
+    """A settings page of the menu. section="general" (the Settings tab): theme, start at login,
+    sound, notification switches per toggle key, the screens the popup is shown on and its
+    position (the same offset from the centre on every selected screen). section="translation"
+    (the Translation tab): translating selected text, the tray icon and the translator shortcut."""
 
-    def __init__(self, master, on_layout_change=None):
+    def __init__(self, master, on_layout_change=None, section="general"):
         super().__init__(master, fg_color="transparent")
         # Called when the content size changes (e.g. the monitor map), so the window can refit.
         self._on_layout_change = on_layout_change or (lambda: None)
@@ -71,6 +73,9 @@ class SettingsTab(ctk.CTkFrame):
         self._status_job = None
 
         self.grid_columnconfigure(0, weight=1)
+        if section == "translation":
+            self._build_translate_section(0)
+            return
         self._build_general_section()
         self._build_key_section()
         self._build_position_section()
@@ -213,12 +218,10 @@ class SettingsTab(ctk.CTkFrame):
                       command=self._on_reset).grid(row=0, column=1, padx=(0, 10))
         ctk.CTkButton(buttons, text="Test", width=90, command=self._on_test).grid(row=0, column=2)
 
-        self._build_translate_section()
-
-    def _build_translate_section(self):
+    def _build_translate_section(self, index):
         """Translate selection (translate.py, the Translate button, the tray item): off by default.
         Its options are shown only while it is turned on."""
-        card = self._card(3)
+        card = self._card(index)
         header = ctk.CTkFrame(card, fg_color="transparent")
         header.grid(row=0, column=0, padx=16, pady=(10, 6), sticky="ew")
         header.grid_columnconfigure(0, weight=1)

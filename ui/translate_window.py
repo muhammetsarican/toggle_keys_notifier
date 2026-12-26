@@ -66,9 +66,12 @@ class TranslateBox(ctk.CTk):
         self.swap_button = ctk.CTkButton(header, text="", width=52, height=22, corner_radius=6,
                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="white",
                                          font=ctk.CTkFont(size=11, weight="bold"), command=self._on_swap)
+        ctk.CTkButton(header, text="⚙", width=22, height=22, corner_radius=6, fg_color="transparent",
+                      text_color=("gray40", "gray62"), hover_color=("gray80", "gray28"),
+                      font=ctk.CTkFont(size=16), command=self._on_options).grid(row=0, column=3, padx=(6, 0))
         ctk.CTkButton(header, text="✕", width=22, height=22, corner_radius=6, fg_color="transparent",
                       text_color=("gray40", "gray62"), hover_color=("gray80", "gray28"),
-                      font=ctk.CTkFont(size=12), command=self.destroy).grid(row=0, column=3, padx=(6, 0))
+                      font=ctk.CTkFont(size=12), command=self.destroy).grid(row=0, column=4, padx=(2, 0))
         self._copy_reset = None
         self._focused = False
         self.bind("<Escape>", lambda _e: self.destroy())
@@ -141,6 +144,12 @@ class TranslateBox(ctk.CTk):
         self.footer.configure(text=f"{translator.service_note(service)} · from the {self.source}\n{self._preview(self.text)}")
         self._place()
         self._cancel_hide()   # stays until closed (✕, Esc or a click outside)
+
+    def _on_options(self):
+        """The menu, on its Translation page; this box closes."""
+        from ui import tray
+        tray.open_translation_settings()
+        self.destroy()
 
     def _on_copy(self):
         """Copy the translation to the clipboard (only when asked)."""

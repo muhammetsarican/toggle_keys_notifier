@@ -1,7 +1,10 @@
-"""Opens the Toggle Keys Notifier menu (Settings and About). Usage: menu.py [--about]"""
+"""Opens the Toggle Keys Notifier menu (Settings, Translation and About).
+Usage: menu.py [--translation | --about]"""
 import sys
 
 from ui.menu_window import MenuWindow
 
 if __name__ == "__main__":
-    MenuWindow(tab="About" if "--about" in sys.argv[1:] else "Settings").mainloop()
+    args = sys.argv[1:]
+    tab = "About" if "--about" in args else "Translation" if "--translation" in args else "Settings"
+    MenuWindow(tab=tab).mainloop()

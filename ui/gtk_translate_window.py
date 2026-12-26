@@ -64,6 +64,7 @@ def _css(c):
     .card button.swap:hover {{ background-color: {ACCENT_HOVER}; }}
     .card button.close {{ background-color: transparent; color: {c['dim']}; padding: 2px 6px; font-size: 12px; }}
     .card button.close:hover {{ background-color: {c['close_hover']}; }}
+    .card button.close.options {{ font-size: 16px; padding: 0px 5px; }}
     .card button label {{ color: inherit; }}
     """
 
@@ -124,8 +125,11 @@ class GtkTranslateBox:
         header.pack_start(self.title, True, True, 0)
         self.copy_button = self._button("Copy", "copy", self._on_copy)
         self.swap_button = self._button("", "swap", self._on_swap)
+        options = self._button("⚙", "close", self._on_options)
+        options.get_style_context().add_class("options")
+        options.set_tooltip_text("Translation settings")
         close = self._button("✕", "close", lambda *_a: Gtk.main_quit())
-        for widget in (self.copy_button, self.swap_button, close):
+        for widget in (self.copy_button, self.swap_button, options, close):
             header.pack_start(widget, False, False, 0)
         card.pack_start(header, False, False, 0)
 
@@ -217,6 +221,12 @@ class GtkTranslateBox:
         self._schedule_hide(MESSAGE_SHOW_MS + (2000 if error else 0))
 
     # ---- buttons ------------------------------------------------------
+    def _on_options(self, *_args):
+        """The menu, on its Translation page; this box closes."""
+        from ui import tray
+        tray.open_translation_settings()
+        Gtk.main_quit()
+
     def _on_copy(self, _button):
         if not self.translation:
             return

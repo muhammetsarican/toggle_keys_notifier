@@ -76,7 +76,7 @@ class GtkTranslatorWindow:
         card.set_size_request(WIDTH, -1)
         window.add(card)
 
-        # TRANSLATE TO [English ▾]            [→ TR] [✕]
+        # TRANSLATE TO [English ▾]            [→ TR] [⚙] [✕]
         header = Gtk.Box(spacing=6)
         title = self._label("TRANSLATE TO", "title")
         title.set_line_wrap(False)
@@ -89,6 +89,10 @@ class GtkTranslatorWindow:
         header.pack_start(Gtk.Box(), True, True, 0)
         self.swap_button = self._button("", "swap", self._on_swap)
         header.pack_start(self.swap_button, False, False, 0)
+        options = self._button("⚙", "close", self._on_options)
+        options.get_style_context().add_class("options")
+        options.set_tooltip_text("Translation settings")
+        header.pack_start(options, False, False, 0)
         header.pack_start(self._button("✕", "close", lambda *_a: Gtk.main_quit()), False, False, 0)
         card.pack_start(header, False, False, 0)
 
@@ -346,6 +350,12 @@ class GtkTranslatorWindow:
             return False
         GLib.idle_add(Gtk.main_quit)   # the focus went to another window: clicked outside
         return False
+
+    def _on_options(self, *_args):
+        """The menu, on its Translation page; this window closes."""
+        from ui import tray
+        tray.open_translation_settings()
+        Gtk.main_quit()
 
     def _on_key(self, _window, event):
         ctrl = event.state & Gdk.ModifierType.CONTROL_MASK

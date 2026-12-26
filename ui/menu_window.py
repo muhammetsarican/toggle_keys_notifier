@@ -5,7 +5,7 @@ from ui.about_tab import AboutTab
 from ui.settings_tab import SettingsTab
 from ui.translator_window import set_window_icon
 
-TABS = ("Settings", "About")
+TABS = ("Settings", "Translation", "About")
 # Room left for panels and the title bar when the contents are taller than the screen.
 SCREEN_MARGIN = 120
 MIN_HEIGHT = 300
@@ -13,7 +13,7 @@ REMEMBER_SIZE_MS = 400
 
 
 class MenuWindow(ctk.CTk):
-    """The app's menu window (runs as the normal user): Settings and About tabs."""
+    """The app's menu window (runs as the normal user): Settings, Translation and About tabs."""
 
     def __init__(self, tab="Settings"):
         super().__init__()
@@ -27,10 +27,13 @@ class MenuWindow(ctk.CTk):
         self.tabview.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self._scrolls = []
         self._pages = []
-        for name, page_class in (("Settings", SettingsTab), ("About", AboutTab)):
+        for name, page_class in (("Settings", SettingsTab), ("Translation", SettingsTab), ("About", AboutTab)):
             scroll = ctk.CTkScrollableFrame(self.tabview.add(name), fg_color="transparent", corner_radius=0)
             scroll.pack(fill="both", expand=True)
-            options = {"on_layout_change": self._fit_window} if page_class is SettingsTab else {}
+            options = {}
+            if page_class is SettingsTab:
+                options = {"on_layout_change": self._fit_window,
+                           "section": "translation" if name == "Translation" else "general"}
             page = page_class(scroll, **options)
             page.pack(fill="both", expand=True)
             self._scrolls.append(scroll)

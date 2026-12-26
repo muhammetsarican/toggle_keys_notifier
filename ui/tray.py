@@ -122,6 +122,11 @@ def open_menu():
     _start(menu_command(), "open the menu")
 
 
+def open_translation_settings():
+    """The menu, on its Translation page (the ⚙ button of the translation windows)."""
+    _start(menu_command() + ["--translation"], "open the translation settings")
+
+
 def open_translate():
     _start(translate_command(), "start the translator")
 

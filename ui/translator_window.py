@@ -80,7 +80,7 @@ class TranslatorWindow(ctk.CTk):
         self.grid_columnconfigure(0, weight=1)
         small = ctk.CTkFont(size=11, weight="bold")
 
-        # TRANSLATE TO [English ▾]            [→ TR] [✕]
+        # TRANSLATE TO [English ▾]            [→ TR] [⚙] [✕]
         header = ctk.CTkFrame(self, fg_color=theme["bg"])
         header.grid(row=0, column=0, padx=16, pady=(12, 0), sticky="ew")
         header.grid_columnconfigure(2, weight=1)
@@ -98,9 +98,12 @@ class TranslatorWindow(ctk.CTk):
                                          hover_color=ACCENT_HOVER, text_color="white", font=small,
                                          command=self._swap)
         self.swap_button.grid(row=0, column=3, padx=(6, 0))
+        ctk.CTkButton(header, text="⚙", width=22, height=22, corner_radius=6, fg_color="transparent",
+                      text_color=DIM, hover_color=("gray80", "gray28"), font=ctk.CTkFont(size=16),
+                      command=self._on_options).grid(row=0, column=4, padx=(6, 0))
         ctk.CTkButton(header, text="✕", width=22, height=22, corner_radius=6, fg_color="transparent",
                       text_color=DIM, hover_color=("gray80", "gray28"), font=ctk.CTkFont(size=12),
-                      command=self.destroy).grid(row=0, column=4, padx=(6, 0))
+                      command=self.destroy).grid(row=0, column=5, padx=(2, 0))
 
         # The text
         self.source = ctk.CTkTextbox(self, wrap="word", height=170, corner_radius=8, border_width=0,
@@ -161,6 +164,12 @@ class TranslatorWindow(ctk.CTk):
         self._set_languages()
         if self._text() and not self._busy:
             self._translate()
+
+    def _on_options(self):
+        """The menu, on its Translation page; this window closes."""
+        from ui import tray
+        tray.open_translation_settings()
+        self.destroy()
 
     def _swap(self):
         self.target, self.alternative = self.alternative, self.target

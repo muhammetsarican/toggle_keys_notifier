@@ -26,7 +26,7 @@ Toggle keys notifier is a gui app that shows you a box when toggle keys opened o
 1. Download `toggle-keys-notifier-windows-<version>.zip` from the [latest release](https://github.com/muhammetsarican/toggle_keys_notifier/releases/latest).
 2. Extract it to a folder that will stay put, for example `%LOCALAPPDATA%\Programs\Toggle Keys Notifier`. Keep the three programs in the same folder:
    - `Toggle Keys Notifier.exe`: the notifier (shows the popups).
-   - `Toggle Keys Notifier Menu.exe`: the menu (Settings / About).
+   - `Toggle Keys Notifier Menu.exe`: the menu (Settings / Translation / About).
    - `Toggle Keys Notifier Translate.exe`: translates the copied text (see below).
 3. Run `Toggle Keys Notifier.exe`. If Windows SmartScreen says it "protected your PC", choose **More info → Run anyway**. The programs aren't code-signed.
 4. Open `Toggle Keys Notifier Menu.exe` and turn on **Start at login** in the General section, so the notifier starts every time you log in.
@@ -143,11 +143,12 @@ The installer:
 Open **Toggle Keys Notifier** from your app menu, or run:
 
 ```bash
-toggle-keys-notifier-menu            # opens the Settings tab
-toggle-keys-notifier-menu --about    # opens the About tab
+toggle-keys-notifier-menu                # opens the Settings tab
+toggle-keys-notifier-menu --translation  # opens the Translation tab
+toggle-keys-notifier-menu --about        # opens the About tab
 ```
 
-Right-clicking the app-menu entry also offers **About**. The menu has two tabs: **Settings** and **About**.
+Right-clicking the app-menu entry also offers **About**. The menu has three tabs: **Settings**, **Translation** and **About**.
 
 ## Settings
 
@@ -229,11 +230,12 @@ The About tab shows:
 
 Select some text in any program, press your keyboard shortcut, and a box shows its translation where the key popups appear. Click **Copy** in the box to put the translation on the clipboard, ready to paste with Ctrl+V. Nothing is copied unless you click it.
 
-**Optional, and off by default.** Turn it on with the switch in the menu's **Translate selection** card; its options appear only then. While it's off, nothing is translated or sent anywhere: the shortcut only says that translation is turned off, the Translate button doesn't appear, and the tray menu has no **Translate selection** item.
+**Optional, and off by default.** Turn it on with the switch on the menu's **Translation** tab; its options appear only then. While it's off, nothing is translated or sent anywhere: the shortcut only says that translation is turned off, the Translate button doesn't appear, and the tray menu has no **Translate selection** item.
 
 - **The text:** the selection, meaning text highlighted with the mouse. When nothing is selected, the clipboard is used. Run `toggle-keys-notifier-translate --clipboard` to always use the clipboard.
 - **Languages:** text is translated to the **Translate to** language (default English). Text that's already in that language goes to the second language (default Turkish), so one shortcut covers TR → EN and EN → TR. The **→ XX** button in the box translates to the other language. Choose both languages in the menu's **Translate selection** section.
 - **Look:** a rounded card in your theme's colours. On Linux it's drawn with GTK, so the corners are truly rounded, also on Wayland. On Windows it's rounded as well.
+- **Settings:** **⚙** in the box (and in the translator window) opens the menu's **Translation** tab.
 - **Closing it:** click anywhere outside the box, click **✕**, or press **Escape**. **Ctrl+C** copies the translation. While it's open the box has the keyboard focus, so clicking back into your window closes it and you can keep typing. A translation stays open until you close it; only short messages (such as an error) close by themselves after a few seconds.
 - **Also from the tray:** the tray icon's menu has **Translate selection**.
 - **Translator window:** left-click the tray icon, press its own shortcut (see below), or choose **Open translator** (or run `toggle-keys-notifier-translate --window`) to type or paste text and translate it. It opens next to the tray icon and looks like the translation box. Pick **Translate to**, press **Translate** or **Shift+Enter** (Enter alone starts a new line), and click **Copy** for the result. Text that's already in that language goes to your second language, and **→ XX** translates to the other language, like in the box. Like a tray popup, it closes when you click outside it, press **Escape**, click **✕**, or click the tray icon or press its shortcut again, so copy text first and use **Paste**. It uses the same online or offline translator as the box.
@@ -243,7 +245,7 @@ Select some text in any program, press your keyboard shortcut, and a box shows i
   - **Windows:** it's a hotkey on a shortcut in the Start menu, so it needs Ctrl and/or Alt (Windows doesn't allow the Windows key). Click **Remove** before you delete the app's folder.
   - **Other desktops:** the menu shows the command to add as a custom shortcut in the desktop's keyboard settings.
   - `install.sh --uninstall` removes it.
-- **Tray icon** (the switch at the bottom of the menu's **Translate selection** card; it works also while translation is off): shows the notifier in the system tray, next to the clock. While translation is on, the keyboard icon has a small blue 文A badge. Its menu has **Open menu** (Settings / About) and **Quit**, and while translation is turned on also **Open translator** and **Translate selection**.
+- **Tray icon** (the switch at the bottom of the menu's **Translation** tab; it works also while translation is off): shows the notifier in the system tray, next to the clock. While translation is on, the keyboard icon has a small blue 文A badge. Its menu has **Open menu** (Settings / About) and **Quit**, and while translation is turned on also **Open translator** and **Translate selection**.
   - **Left click:** opens the translator window while translation is turned on (click again to close it), otherwise the menu.
   - **Quit** stops the notifier until you start it again or log in again; the systemd service doesn't restart it after a normal quit.
   - **Linux:** the icon is a StatusNotifierItem over D-Bus (with PyGObject, which `install.sh` installs), so a left click can open the translator. It shows up in KDE Plasma, Xfce and Cinnamon, and in GNOME with the AppIndicator extension, which Ubuntu has by default. On a tray without StatusNotifierItem support, AppIndicator is used instead (the AyatanaAppIndicator library); a left click then opens the menu. When it isn't available, the switch is disabled with a note. Run the installer again (without `--skip-deps`) to add it.
